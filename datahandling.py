@@ -196,18 +196,18 @@ class DataHandling:
             fit_v = np.linspace(-self.fitlinewidth,self.fitlinewidth,500)
             fit_flux = self.Gauss(fit_v, C_fit, mu_fit, sigma_fit)
             
+            # plot the fit, save it
             plt.step(line_v,line_reg_flux, label='data')
             plt.plot(fit_v, fit_flux, '-', label='fit')
             plt.legend()
-            plt.show()
+            plt.savefig(f"{self.cwd}/figures/fit/{transition}.png")
             plt.clf()
-            print(C_fit,sigma_fit)
             
             # astropy units conversion cannot handle Jy * um to erg / s / cm2 despite equivalencies
             # so do it manually beforehand.
             line_lambda = self.LambdaConvert(fit_v,self.centers[transition])*u.um
             line_lambdaflux = (fit_flux*u.mJy).to(u.erg / u.s / u.cm**2 / u.um,u.spectral_density(self.centers[transition]*u.um))
-            integrated_fluxes[transition] = self.IntegrateLine(line_lambda,line_lambdaflux)
+            integrated_fluxes[transition] = self.IntegrateLine(line_lambda,line_lambdaflux) # add flux to dict
 
             # steps to add:
             #     - error on the flux (find continuum region, take std)
