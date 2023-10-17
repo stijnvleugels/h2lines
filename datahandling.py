@@ -1,12 +1,13 @@
-import numpy as np
-import matplotlib.pyplot as plt
-from dataclasses import dataclass, field
 import os
+import numpy as np
+import astropy.units as u
+import matplotlib.pyplot as plt
+
 from specutils import Spectrum1D
 from specutils.fitting import fit_generic_continuum
 from specutils.analysis import line_flux
-import astropy.units as u
 from scipy.optimize import curve_fit
+from dataclasses import dataclass, field
 
 # the dataclass decorator allows you to initialize the class with the default values
 @dataclass
@@ -34,7 +35,7 @@ class DataHandling:
     #############################################
     ## Windowing and spectral axis conversions ##
     #############################################
-    # these are general functions so static methods are used
+
     @staticmethod
     def VConvert(wavelengths, center):
         ''' Convert wavelength around center of line to velocity '''
@@ -168,10 +169,9 @@ class DataHandling:
             plt.xlabel('Velocity (km/s)')
             plt.ylabel('Flux (mJy)')
             plt.savefig(f"{self.cwd}/figures/continuumsubtracted/{transition}.png")
-            #plt.show()
             plt.clf()
-
-
+            #plt.show()
+            
             ########################################
             ### Gaussian fit and integrated flux ###
             ########################################
@@ -184,7 +184,7 @@ class DataHandling:
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
             try:
                 parameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux,
-                                                p0=[50,0,50], bounds = ([0,-300,20],[+np.inf,+300,80]))
+                                                p0=[50,0,50], bounds = ([0,-300,20],[+np.inf,+300,80])) 
                 C_fit, mu_fit, sigma_fit = parameters
                 C_std, mu_std, sigma_std = np.sqrt(np.diag(covariance))
                 if C_std+mu_std+sigma_std > 100: # reject the fit if uncertainties too high; still need to choose an appropriate bound!

@@ -66,23 +66,22 @@ class RotationDiagram:
         ''' Fit the rotation diagram to find the temperature '''
 
         transition_properties = self.FindTransitionProperties(centers)
-        E_transitions = []
+        E_upper = []
         Nu_gu_transitions = []
 
         fig, ax = plt.subplots()
         for transition in centers:
-            # the upper level energy
+            # the upper level energy; only lower level E and E of transition are given in HITRAN
             transition_properties[transition]['Eupper'] = (c.h*c.c/transition_properties[transition]['linecenter'] / u.um).to(u.erg) \
                                                             + (c.h*c.c/transition_properties[transition]['Elower'] / u.um).to(u.erg)
+            E_upper.append(transition_properties[transition]['Eupper'].value)
 
-            
             # calculate and plot column density
             N = RotationDiagram.CalcColumnDensity(transition_properties[transition]['linecenter'], 
                                                   transition_properties[transition]['A'],
                                                   integrated_fluxes[transition])
             N_log = np.log(N.value / transition_properties[transition]['gup'])
             
-            E_transitions.append(transition_properties[transition]['Eupper'].value)
             Nu_gu_transitions.append(N_log)
             
             ax.scatter(transition_properties[transition]['Eupper'], N_log,color='C00')
@@ -91,16 +90,17 @@ class RotationDiagram:
         ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
 
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf
-        E_transitions = np.array(E_transitions)
+        E_upper = np.array(E_upper)
+
         Nu_gu_transitions = np.array(Nu_gu_transitions)
         Nu_gu_sigma = 0.1*Nu_gu_transitions[permitted] # give them 10% errors on ln(Nu/gu)
         # Perform Boltzmann fit to the points
-        parameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_transitions[permitted], Nu_gu_transitions[permitted],
+        parameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted],
                                                 p0=[1,100], bounds = ([0,0],[+np.inf,+np.inf]),sigma=Nu_gu_sigma)
         C_fit, T_fit = parameters
         C_std, T_std = np.sqrt(np.diag(covariance))
 
-        fit_E = np.linspace(1.0e-13,2e-13)
+        fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
         fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, C_fit, T_fit)
 
         ax.plot(fit_E, fit_Nu_gu,linestyle='dashed',color='grey',label='boltzmann')
