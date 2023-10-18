@@ -9,7 +9,6 @@ from specutils.analysis import line_flux
 from scipy.optimize import curve_fit
 from dataclasses import dataclass, field
 
-# the dataclass decorator allows you to initialize the class with the default values
 @dataclass
 class DataHandling:
     filename: str = 'HH26.dat'
@@ -190,7 +189,7 @@ class DataHandling:
                 if C_std+mu_std+sigma_std > 100: # reject the fit if uncertainties too high; still need to choose an appropriate bound!
                     C_fit, mu_fit, sigma_fit = (0,0,0)
                 
-            except RuntimeError: # fit was unsuccesful
+            except RuntimeError: # fit was unsuccesful within the number of iterations
                 C_fit, mu_fit, sigma_fit = (0,0,0)
 
             fit_v = np.linspace(-self.fitlinewidth,self.fitlinewidth,500)
