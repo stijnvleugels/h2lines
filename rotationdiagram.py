@@ -4,6 +4,7 @@ import astropy.units as u
 import astropy.constants as c
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
+from hapi import *
 
 class RotationDiagram:
 
@@ -25,17 +26,34 @@ class RotationDiagram:
             all_transition_properties['Elower'].append(float(line[45:55]))
             all_transition_properties['gup'].append(float(line[146:153]))
 
+        # take from the last line the molecule number and isotopologue number; relevant for partition function
+        self.molecule_number = int(line[0:2])
+        self.isotopologue_number = int(line[2])
+
         for key in all_transition_properties.keys(): # convert to arrays
             all_transition_properties[key] = np.array(all_transition_properties[key])
             
-        # convert wavenumber to wavelength in micron
+        # convert Elower to Eupper 
+        all_transition_properties['Eupper'] = all_transition_properties['linecenter'] + all_transition_properties['Elower'] # in wavenumber, 1/cm
+        # convert wavenumber to wavelength in micron 
         all_transition_properties['linecenter'] = 1 / all_transition_properties['linecenter'] *10**4
-        all_transition_properties['Elower'] = 1 / all_transition_properties['linecenter'] *10**4
-            
+        all_transition_properties['Elower'] = 1 / all_transition_properties['Elower'] *10**4
+        
+        filehandle.close()
         return all_transition_properties
+    
+    @staticmethod
+    def FindPartitionFunction(molecule_number, isotopologue_number, T):
+        ''' Find the value of the partition function for some species and temperature.
+            M: molecule number (in HITRAN)
+            I: isotopologue number (in HITRAN)
+            T: temperature at whihc to get the partition function (K)
+            Taken from HITRAN hapi, which takes them from fortran code TIPS;  Laraia et al. 2011, Goldman et al. 2000 '''
+        return partitionSum(M = molecule_number, I = isotopologue_number, T = T)
 
     def FindTransitionProperties(self, centers):
-        ''' Find properties of the transition; assumes centers is a dictionary with the transition names and linecenters '''
+        ''' Find properties of the transition; assumes centers is a dictionary with the transition names and linecenters.
+            If the linecenters are not defined precisely enough, there is a chance the wrong transition is selected. '''
         all_transition_properties = self.ReadHITRAN()
         select_transition_properties = {}
         
@@ -44,26 +62,36 @@ class RotationDiagram:
             select_transition_properties[transition] = {'A':all_transition_properties['A'][closest],
                                                         'Elower':all_transition_properties['Elower'][closest],
                                                         'gup':all_transition_properties['gup'][closest],
-                                                        'linecenter':all_transition_properties['linecenter'][closest]}
+                                                        'linecenter':all_transition_properties['linecenter'][closest],
+                                                        'Eupper':all_transition_properties['Eupper'][closest]  
+                                                        }
         return select_transition_properties
 
     @staticmethod
     def CalcColumnDensity(linecenter, A, flux):
         ''' What needs to be the solid angle????? 
             Equation from Gredel 1994'''
-        angularsize = 0.11 # arcsec
-        N = flux / (angularsize / 3600 * np.pi / 180)**2 * 4*np.pi * linecenter*u.um / (c.h*c.c*A/u.s)
+        angularsize = 2 * (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
+        N = flux / (angularsize)**2 * 4*np.pi * linecenter*u.um / (c.h*c.c*A/u.s)
         N = N.to(u.cm**-2)
         # pixel size is 0.11'' per pixel but I think we don't have single pixel data but over some annulus?
         return N
 
     @staticmethod
     def Boltzmann(E, C, T):
-        # note that the exponent is unitless, erg/J is automatically divided out by astropy
-        return C*np.exp( ( -E*u.erg/ (c.k_B * T*u.K) ) ) # this calculates N_u / g_u
+        return C - E*u.erg / (c.k_B * T*u.K) # this calculates ln(N_u / g_u)
+    
+    def C_convert(self, C, T_fit):
+        ''' Convert the constant C to a column density; C = ln(N/Q) '''
+        Q = RotationDiagram.FindPartitionFunction(molecule_number=self.molecule_number,isotopologue_number=self.isotopologue_number,T=T_fit)
+        N = np.exp(C) * Q
+        return N
     
     def FitRotationDiagram(self, centers, integrated_fluxes):
-        ''' Fit the rotation diagram to find the temperature '''
+        ''' Fit a Boltzmann distribution to the rotation diagram.
+            centers: dictionary with the transition names and linecenters (in micron)
+            integrated_fluxes: dictionary with the transition names and integrated fluxes (any unit)
+            returns: fitted temperature '''
 
         transition_properties = self.FindTransitionProperties(centers)
         E_upper = []
@@ -71,20 +99,17 @@ class RotationDiagram:
 
         fig, ax = plt.subplots()
         for transition in centers:
-            # the upper level energy; only lower level E and E of transition are given in HITRAN
-            transition_properties[transition]['Eupper'] = (c.h*c.c/transition_properties[transition]['linecenter'] / u.um).to(u.erg) \
-                                                            + (c.h*c.c/transition_properties[transition]['Elower'] / u.um).to(u.erg)
-            E_upper.append(transition_properties[transition]['Eupper'].value)
+            # store the erg value of the upper level energy
+            E_upper.append( ((transition_properties[transition]['Eupper'] / u.cm * c.h * c.c).to(u.erg)).value)
 
             # calculate and plot column density
             N = RotationDiagram.CalcColumnDensity(transition_properties[transition]['linecenter'], 
                                                   transition_properties[transition]['A'],
                                                   integrated_fluxes[transition])
             N_log = np.log(N.value / transition_properties[transition]['gup'])
-            
             Nu_gu_transitions.append(N_log)
-            
-            ax.scatter(transition_properties[transition]['Eupper'], N_log,color='C00')
+            ax.scatter(E_upper[-1], N_log,color='C00') # plot with erg units
+            #ax.scatter(transition_properties[transition]['Eupper'], N_log,color='C00')
             
         ax.set_xlabel('Energy of upper level (erg)')
         ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
@@ -93,10 +118,10 @@ class RotationDiagram:
         E_upper = np.array(E_upper)
 
         Nu_gu_transitions = np.array(Nu_gu_transitions)
-        Nu_gu_sigma = 0.1*Nu_gu_transitions[permitted] # give them 10% errors on ln(Nu/gu)
+        Nu_gu_sigma = 0.1 *Nu_gu_transitions[permitted] # give them 10% errors on ln(Nu/gu)
         # Perform Boltzmann fit to the points
         parameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted],
-                                                p0=[1,100], bounds = ([0,0],[+np.inf,+np.inf]),sigma=Nu_gu_sigma)
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf])) # ,sigma=Nu_gu_sigma)
         C_fit, T_fit = parameters
         C_std, T_std = np.sqrt(np.diag(covariance))
 
@@ -108,4 +133,6 @@ class RotationDiagram:
         fig.savefig(f"{self.cwd}/figures/rotationdiagram.png")
         plt.show()
 
-        print(f'Fitted temperature: {T_fit:.2f} +/- {T_std:.2f} K')
+        N_total = self.C_convert(C_fit, T_fit) # convert constant C to a column density
+        print(f'Fitted column density: {N_total:.2e} 1/cm2')
+        print(f'Fitted temperature: {T_fit:.0f} +/- {T_std:.0f} K')
