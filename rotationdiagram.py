@@ -68,34 +68,41 @@ class RotationDiagram:
         return select_transition_properties
 
     @staticmethod
-    def CalcColumnDensity(linecenter, A, flux):
-        ''' What needs to be the solid angle????? 
+    def CalcColumnDensity(linecenter, A, int_flux, int_flux_unc):
+        ''' Take care to define the solid angle - but this should only matter for the total column density, not the temperature. 
+            Assumes linecenter has no astropy unit, but is in um. A is the Einstein A coefficient in s^{-1}, witout astropy unit.
             Equation from Gredel 1994'''
+        
         angularsize = 2 * (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
-        N = flux / (angularsize)**2 * 4*np.pi * linecenter*u.um / (c.h*c.c*A/u.s)
+        solid_angle = np.pi * (angularsize)**2
+        N = int_flux * 4*np.pi * linecenter*u.um/ (solid_angle * (c.h*c.c*A/u.s))
         N = N.to(u.cm**-2)
-        # pixel size is 0.11'' per pixel but I think we don't have single pixel data but over some annulus?
-        return N
+
+        N_unc = np.abs(N/int_flux * int_flux_unc) # this has the same unit as N; int_flux_unc and int_flux have the same units 
+
+        return N, N_unc
 
     @staticmethod
     def Boltzmann(E, C, T):
         return C - E*u.erg / (c.k_B * T*u.K) # this calculates ln(N_u / g_u)
     
-    def C_convert(self, C, T_fit):
+    def C_convert(self, C_fit, T_fit, C_unc):
         ''' Convert the constant C to a column density; C = ln(N/Q) '''
         Q = RotationDiagram.FindPartitionFunction(molecule_number=self.molecule_number,isotopologue_number=self.isotopologue_number,T=T_fit)
-        N = np.exp(C) * Q
-        return N
+        N = np.exp(C_fit) * Q
+        N_unc = np.abs(N*C_unc)
+        return N, N_unc
     
-    def FitRotationDiagram(self, centers, integrated_fluxes):
+    def FitRotationDiagram(self, centers, integrated_fluxes, integrated_fluxes_unc):
         ''' Fit a Boltzmann distribution to the rotation diagram.
             centers: dictionary with the transition names and linecenters (in micron)
             integrated_fluxes: dictionary with the transition names and integrated fluxes (any unit)
+            integrated_fluxes_unc: dictionary with the transition names and uncertainties on the integrated fluxes (unit same as integrated_fluxes)
             returns: fitted temperature '''
 
         transition_properties = self.FindTransitionProperties(centers)
         E_upper = []
-        Nu_gu_transitions = []
+        Nu_gu_transitions = [] ; Nu_gu_transitions_unc = []
 
         fig, ax = plt.subplots()
         for transition in centers:
@@ -103,36 +110,32 @@ class RotationDiagram:
             E_upper.append( ((transition_properties[transition]['Eupper'] / u.cm * c.h * c.c).to(u.erg)).value)
 
             # calculate and plot column density
-            N = RotationDiagram.CalcColumnDensity(transition_properties[transition]['linecenter'], 
+            N, N_unc = RotationDiagram.CalcColumnDensity(transition_properties[transition]['linecenter'], 
                                                   transition_properties[transition]['A'],
-                                                  integrated_fluxes[transition])
-            N_log = np.log(N.value / transition_properties[transition]['gup'])
-            Nu_gu_transitions.append(N_log)
-            ax.scatter(E_upper[-1], N_log,color='C00') # plot with erg units
-            #ax.scatter(transition_properties[transition]['Eupper'], N_log,color='C00')
+                                                  integrated_fluxes[transition], integrated_fluxes_unc[transition])
+            N_log = np.log(N.value / transition_properties[transition]['gup']) ; N_log_unc = np.abs(N_unc / N) # calculate ln(Nu/gu) and uncertainty
+            Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)
+            ax.errorbar(E_upper[-1], N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
             
-        ax.set_xlabel('Energy of upper level (erg)')
-        ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
 
-        permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf
+        permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
         E_upper = np.array(E_upper)
 
-        Nu_gu_transitions = np.array(Nu_gu_transitions)
-        Nu_gu_sigma = 0.1 *Nu_gu_transitions[permitted] # give them 10% errors on ln(Nu/gu)
+        Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
         # Perform Boltzmann fit to the points
-        parameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted],
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf])) # ,sigma=Nu_gu_sigma)
-        C_fit, T_fit = parameters
-        C_std, T_std = np.sqrt(np.diag(covariance))
+        fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], sigma=Nu_gu_transitions_unc[permitted],
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf])) 
+        fitstd = np.sqrt(np.diag(covariance))
 
         fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
-        fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, C_fit, T_fit)
+        fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
+        ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
 
-        ax.plot(fit_E, fit_Nu_gu,linestyle='dashed',color='grey',label='boltzmann')
-
+        ax.set_xlabel('Energy of upper level (erg)')
+        ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
         fig.savefig(f"{self.cwd}/figures/rotationdiagram.png")
         plt.show()
 
-        N_total = self.C_convert(C_fit, T_fit) # convert constant C to a column density
-        print(f'Fitted column density: {N_total:.2e} 1/cm2')
-        print(f'Fitted temperature: {T_fit:.0f} +/- {T_std:.0f} K')
+        N_total, N_total_unc = self.C_convert(*fitparameters, fitstd[0]) # convert constant C to a column density
+        print(f'Fitted column density: {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2')
+        print(f'Fitted temperature: {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K')
