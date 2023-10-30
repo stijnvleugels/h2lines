@@ -86,6 +86,9 @@ class RotationDiagram:
     def Boltzmann(E, C, T):
         return C - E*u.erg / (c.k_B * T*u.K) # this calculates ln(N_u / g_u)
     
+    def Boltzmann_sigma(self, E, C, T, C_unc, T_unc):
+        return np.sqrt( (C_unc)**2 + (E*u.erg / (c.k_B * T**2*u.K) * T_unc)**2 ) # this calculates the uncertainty on ln(N_u / g_u)
+    
     def C_convert(self, C_fit, T_fit, C_unc):
         ''' Convert the constant C to a column density; C = ln(N/Q) '''
         Q = RotationDiagram.FindPartitionFunction(molecule_number=self.molecule_number,isotopologue_number=self.isotopologue_number,T=T_fit)
@@ -124,15 +127,22 @@ class RotationDiagram:
         Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
         # Perform Boltzmann fit to the points
         fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], sigma=Nu_gu_transitions_unc[permitted],
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf])) 
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf]), absolute_sigma=True) 
         fitstd = np.sqrt(np.diag(covariance))
 
         fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
         fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
         ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
 
+        boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[0], fitparameters[1], fitstd[0], fitstd[1])
+        ax.fill_between(fit_E, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
+
+        ax.set_xlim(np.min(E_upper[permitted])-0.2e-13,np.max(E_upper[permitted])+0.2e-13)
+        ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.1,np.max(Nu_gu_transitions[permitted])+0.1)
+
         ax.set_xlabel('Energy of upper level (erg)')
         ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
+        ax.legend()
         fig.savefig(f"{self.cwd}/figures/rotationdiagram.png")
         plt.show()
 

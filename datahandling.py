@@ -21,6 +21,12 @@ class DataHandling:
                      '(0,0) S(4)':8.02505,'(0,0) S(3)':9.66491,
                      '(0,0) S(2)':12.27861,'(0,0) S(1)':17.03483,
                      '(0,0) S(0)':28.21883} )                       # line centers in microns
+    continuum_bounds: dict = field(default_factory= lambda: {   
+                    '(0,0) S(8)':(5.382,5.4052),'(0,0) S(7)':(5.382,5.4052),
+                    '(0,0) S(6)':(6.1188,6.1412),'(0,0) S(5)':(7.1200,7.1448),
+                    '(0,0) S(4)':(8.11905,8.14895),'(0,0) S(3)':(9.55465,9.65605),
+                    '(0,0) S(2)':(12.14125,12.25875),'(0,0) S(1)':(17.11125,17.20625),
+                    '(0,0) S(0)':(26.683,27.289)} )                 # continuum bounds in microns
     cwd: str = os.getcwd()                                          # current working directory
 
         
@@ -115,7 +121,7 @@ class DataHandling:
                 window_channels[begin:end] = continuum_channels
                 begin += len(continuum_channels) # begin index of the next window
 
-        # ACTUALLY FITCONTINUUM TAKES WAVELENGTHS AS INPUT, NOT VELOCITIES!!!!!!!!!!! LAMBDACONVERT
+        # while Specutils needs wavelengths, not velocities, we are performing a fit and not computing statistics, so velocities are ok. 
         continuumflux = DataHandling.FitContinuum(excline_v[window_channels],excline_flux[window_channels],v)
         
         # plot with spectrum
@@ -133,13 +139,14 @@ class DataHandling:
     def PerformFit(self, line_v, line_reg_flux, uncertainty):
         ''' Perform a Gaussian fit to the line; return the fitted Gaussian and its uncertainty '''
         num_interpolated_points = 500 # number of points to interpolate the fit to
-        
+
         try: # if fit fails, a RuntimeError will be raised; in that case, set all fit parameters to 0
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
             fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty*np.ones(line_reg_flux.shape),
-                                            p0=[50,0,50], bounds = ([0,-300,20],[+np.inf,+300,80])) 
+                                            p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,80]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
-            if np.sum(fitstd) > 100: # reject the fit if uncertainties too high; set to 100 as a test value
+            
+            if np.sum(fitstd) > 50: # reject the fit if uncertainties too high; set to 100 as a test value
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
@@ -161,7 +168,6 @@ class DataHandling:
         plt.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
         plt.legend()
         plt.savefig(f"{self.cwd}/figures/fit/{self.transition}.png")
-        plt.show()
         plt.clf()
 
         return fit_v, fit_flux, uncertainty_gauss
@@ -191,7 +197,7 @@ class DataHandling:
 
         flux_region = DataHandling.WindowRegion(velocities, flux,window_width=self.fitlinewidth, exclude=True) # exclude the line itself
         flux_region = DataHandling.WindowRegion(flux_region[0], flux_region[1], window_width=window_width, exclude=False) # include 1000 km/s around the line
-        flux_uncertainty = np.std(flux_region[1]-np.mean(flux_region[1])) 
+        flux_uncertainty = np.std(flux_region[1]) 
 
         plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
         plt.plot(velocities, flux)
@@ -203,20 +209,30 @@ class DataHandling:
 
         return flux_uncertainty
     
+    def slope(self, x, a, b):
+        return a*x + b
 
-    def FindUncertainty_bycontinuum(self, wavelengths, flux, continuum_bounds):
+    def FindUncertainty_bycontinuum(self, wavelengths, flux, continuum_bounds_line):
         ''' Find the uncertainty in the flux density for each line by taking the standard deviation of the flux in a region that clearly has little absorption.
             Define the relevant regions by hand (in wavelengths)! Continuum_bounds is a list of the start and end of the regions.
             Wavelengths, flux must be wavelengths and flux of whole spectrum (at least including the continuum region). '''
-        window_width = 1000 # km/s
-
-        # windowregion needs a center and width of the region, so convert continuum wavelengths (which are the start and end of the region) to center and width
         
-        continuum_width = ( continuum_bounds[1] - continuum_bounds[0] ) /2 # width of the region
-        continuum_center = ( continuum_bounds[1] + continuum_bounds[0] ) /2 # center of the region
+        # windowregion needs a center and width of the region, so convert continuum wavelengths (which are the start and end of the region) to center and width
+        continuum_width = ( continuum_bounds_line[1] - continuum_bounds_line[0] ) /2 # width of the region
+        continuum_center = ( continuum_bounds_line[1] + continuum_bounds_line[0] ) /2 # center of the region
 
-        flux_region = DataHandling.WindowRegion(wavelengths, flux, window_width=continuum_width, exclude=False, center=continuum_center) # exclude the line itself
-        flux_uncertainty = np.std(flux_region[1]-np.mean(flux_region[1]))
+        # extract continuum region, fit a line to remove slope
+        wvl_region, flux_region, window = DataHandling.WindowRegion(wavelengths, flux, window_width=continuum_width, exclude=False, center=continuum_center) # extract continuum fluxes
+        popt, pcov = curve_fit(self.slope, wvl_region, flux_region)
+        flux_region -= self.slope(wvl_region, *popt)
+
+        flux_uncertainty = np.std(flux_region)
+
+        plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
+        plt.step(wvl_region, flux_region,where='mid')
+        plt.savefig(f'{self.cwd}/figures/std/continuum_{self.transition}.png')
+        #plt.show()
+        plt.clf()
 
         return flux_uncertainty
     
@@ -232,7 +248,7 @@ class DataHandling:
         return flux_uncertainty # dependent on velocity, so is an array
 
     
-    def GetIntegratedFlux(self):
+    def GetIntegratedFlux(self, uncertainty_method='easy'):
         wavelengths,flux = self.ReadData()
         integrated_fluxes =  {} ; integrated_fluxes_unc = {}
 
@@ -256,13 +272,19 @@ class DataHandling:
             region_flux -= continuumflux
 
             # find uncertainty on the flux in the spectrum; passed to the Gaussian fit later
-            uncertainty_flux = self.FindSpectrumUncertainty_easy(region_v, region_flux) # this is unique per line (SNR changes with wavelength)
+            if uncertainty_method == 'easy':
+                uncertainty_flux = self.FindSpectrumUncertainty_easy(region_v, region_flux) # this is unique per line (SNR changes with wavelength)
+            elif uncertainty_method == 'bycontinuum':
+                uncertainty_flux = self.FindUncertainty_bycontinuum(wavelengths, flux, self.continuum_bounds[transition]) # this is unique per line (SNR changes with wavelength)
+            else:
+                raise ValueError('uncertainty_method must be easy or bycontinuum')
 
             plt.title(f"Continuum subtracted {transition}")
             plt.plot(region_v, region_flux)
+            plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
             plt.xlabel('Velocity (km/s)')
             plt.ylabel('Flux (mJy)')
-            plt.savefig(f"{self.cwd}/figures/continuumsubtracted/{transition}.png")
+            plt.savefig(f"{self.cwd}/figures/continuumsubtracted/{transition}.pdf")
             plt.clf()
             #plt.show()
             
