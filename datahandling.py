@@ -7,14 +7,18 @@ from specutils import Spectrum1D
 from specutils.fitting import fit_generic_continuum
 from specutils.analysis import line_flux
 from scipy.optimize import curve_fit
+from scipy.interpolate import interp1d
+from scipy.signal import savgol_filter
 from dataclasses import dataclass, field
 from astropy.nddata import StdDevUncertainty
 
 @dataclass
 class DataHandling:
-    filename: str = 'HH26.dat'
+    specfilename: str = 'HH26.dat'                                  # file with spectrum
+    extinctionfile: str = 'extinction.dat'                          # file with extinction coefficients; McClure 2009
     regionwidth: int = 5000                                         # the region around the line to consider for continuum
-    fitlinewidth: int = 300                                         # the width around the line to consider for fitting                      
+    fitlinewidth: int = 300                                         # the width around the line to consider for fitting   
+    A_k: float = 3.2                                                # extinction in K-band for this particular source; Antoniucci et al. 2007                   
     centers: dict = field(default_factory= lambda: {                # dict is mutable, so use lambda to create a new dict
                      '(0,0) S(8)':5.05303,'(0,0) S(7)':5.51116,
                      '(0,0) S(6)':6.10856,'(0,0) S(5)':6.90952,
@@ -32,11 +36,33 @@ class DataHandling:
         
     def ReadData(self):
         ''' Read .dat file; column 0 wavelengths, column 1 flux '''
-        data = np.genfromtxt(self.filename)
+        data = np.genfromtxt(self.specfilename)
         wavelengths = data[:,0] # micron
         flux = data[:,1]        # mJy
         flux[flux==0] = np.NaN  # set 0 values to NaN
         return wavelengths,flux
+    
+    def ExtinctionCorrection(self, wavelengths, flux, window_length=300):
+        ''' Correct for extinction using the extinction curve from McClure 2009.
+            A_k: extinction in K-band. '''
+        
+        A_k = self.A_k
+        extinction_data = np.genfromtxt(self.extinctionfile,names=['wavelength','Al/AK','Al/AK2'])
+
+        # convert A_lambda / A_K to A_lambda; extinction curve depends on A_k
+        if A_k < 1 and A_k > 0.3:
+            A_l = extinction_data['AlAK']*A_k
+        elif A_k > 1 and A_k < 7:
+            A_l = extinction_data['AlAK2']*A_k
+        else:
+            raise ValueError('A_k is out of range')
+        
+        # interpolate to wavelength grid of flux and smooth
+        A_l_intp = interp1d(extinction_data['wavelength'], A_l)(wavelengths)
+        A_l_intp_smooth = savgol_filter(A_l_intp, window_length=window_length, polyorder=3)
+        flux_ext = flux*10**(A_l_intp_smooth/2.5)
+
+        return flux_ext
     
     #############################################
     ## Windowing and spectral axis conversions ##
@@ -146,7 +172,7 @@ class DataHandling:
                                             p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,80]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
             
-            if np.sum(fitstd) > 50: # reject the fit if uncertainties too high; set to 100 as a test value
+            if np.sum(fitstd/fitparameters) > 2.1: # reject the fit if relative uncertainties on average larger than 0.7
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
@@ -250,6 +276,7 @@ class DataHandling:
     
     def GetIntegratedFlux(self, uncertainty_method='easy'):
         wavelengths,flux = self.ReadData()
+        flux = self.ExtinctionCorrection(wavelengths, flux) # correct for extinction
         integrated_fluxes =  {} ; integrated_fluxes_unc = {}
 
         for transition in self.centers.keys():

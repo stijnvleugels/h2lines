@@ -86,8 +86,9 @@ class RotationDiagram:
     def Boltzmann(E, C, T):
         return C - E*u.erg / (c.k_B * T*u.K) # this calculates ln(N_u / g_u)
     
-    def Boltzmann_sigma(self, E, C, T, C_unc, T_unc):
-        return np.sqrt( (C_unc)**2 + (E*u.erg / (c.k_B * T**2*u.K) * T_unc)**2 ) # this calculates the uncertainty on ln(N_u / g_u)
+    def Boltzmann_sigma(self, E, T, C_unc, T_unc):
+        print(C_unc, T_unc)
+        return np.sqrt( (C_unc)**2 + (E*u.erg / (c.k_B * (T*u.K)**2) * T_unc*u.K)**2 ) # this calculates the uncertainty on ln(N_u / g_u)
     
     def C_convert(self, C_fit, T_fit, C_unc):
         ''' Convert the constant C to a column density; C = ln(N/Q) '''
@@ -134,7 +135,7 @@ class RotationDiagram:
         fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
         ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
 
-        boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[0], fitparameters[1], fitstd[0], fitstd[1])
+        boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1])
         ax.fill_between(fit_E, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
 
         ax.set_xlim(np.min(E_upper[permitted])-0.2e-13,np.max(E_upper[permitted])+0.2e-13)
