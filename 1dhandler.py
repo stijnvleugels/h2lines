@@ -14,29 +14,29 @@ from astropy.nddata import StdDevUncertainty
 
 @dataclass
 class DataHandling:
-    specfilename: str = 'HH26.dat'                                  # file with spectrum
-    extinctionfile: str = 'extinction.dat'                          # file with extinction coefficients; McClure 2009
-    regionwidth: int = 5000                                         # the region around the line to consider for continuum
-    fitlinewidth: int = 300                                         # the width around the line to consider for fitting   
-    A_k: float = 3.2                                                # extinction in K-band for this particular source; Antoniucci et al. 2007                   
-    centers: dict = field(default_factory= lambda: {                # dict is mutable, so use lambda to create a new dict
+    specfilename: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/HH26.dat'        # file with spectrum
+    extinctionfile: str = 'extinction.dat'                                         # file with extinction coefficients; McClure 2009
+    regionwidth: int = 5000                                                        # the region around the line to consider for continuum
+    fitlinewidth: int = 300                                                        # the width around the line to consider for fitting   
+    A_k: float = 3.2                                                               # extinction in K-band for this particular source; Antoniucci et al. 2007                   
+    centers: dict = field(default_factory= lambda: {                               # dict is mutable, so use lambda to create a new dict
                      '(0,0) S(8)':5.05303,'(0,0) S(7)':5.51116,
                      '(0,0) S(6)':6.10856,'(0,0) S(5)':6.90952,
                      '(0,0) S(4)':8.02505,'(0,0) S(3)':9.66491,
                      '(0,0) S(2)':12.27861,'(0,0) S(1)':17.03483,
-                     '(0,0) S(0)':28.21883} )                       # line centers in microns
+                     '(0,0) S(0)':28.21883} )                                      # line centers in microns
     continuum_bounds: dict = field(default_factory= lambda: {   
                     '(0,0) S(8)':(5.382,5.4052),'(0,0) S(7)':(5.382,5.4052),
                     '(0,0) S(6)':(6.1188,6.1412),'(0,0) S(5)':(7.1200,7.1448),
                     '(0,0) S(4)':(8.11905,8.14895),'(0,0) S(3)':(9.55465,9.65605),
                     '(0,0) S(2)':(12.14125,12.25875),'(0,0) S(1)':(17.11125,17.20625),
-                    '(0,0) S(0)':(26.683,27.289)} )                 # continuum bounds in microns
-    cwd: str = os.getcwd()                                          # current working directory
+                    '(0,0) S(0)':(26.683,27.289)} )                                # continuum bounds in microns
+    exdir: str = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'                     # directory with extra files e.g. figures
 
         
     def ReadData(self):
         ''' Read .dat file; column 0 wavelengths, column 1 flux '''
-        data = np.genfromtxt(self.specfilename)
+        data = np.genfromtxt(self.specfilename, skip_header=1)
         wavelengths = data[:,0] # micron
         flux = data[:,1]        # mJy
         flux[flux==0] = np.NaN  # set 0 values to NaN
@@ -93,7 +93,7 @@ class DataHandling:
         plt.xlabel('Velocity (km/s)')
         plt.ylabel('Flux (mJy)')
         plt.axvline(0,color='k',alpha=0.7)
-        plt.savefig(f"{self.cwd}/figures/original/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/original/{self.transition}.png")
         plt.clf()
 
     #############################################
@@ -115,10 +115,11 @@ class DataHandling:
         
         return continuumflux
 
-    def ContinuumSubtract(self, v, flux, pctile=60, num_windows=10):
+    def ContinuumSubtract(self, v, flux, pctile_upper=90, pctile_lower=55, num_windows=10):
         ''' Continuum subtraction routine '''
 
-        pctile = pctile # points must have a value higher than this percentile in the window to be considered
+        pctile_lower = pctile_lower # points must have a value higher than this percentile in the window to be considered
+        pctile_upper = pctile_upper # same but lower (excludes emission lines)
         num_windows = num_windows # number of windows to consider
         begin = 0; end = 0 # to loop over the channels later
         
@@ -139,8 +140,9 @@ class DataHandling:
                             
                 flux_window = DataHandling.WindowRegion(excline_v,excline_flux,
                                                 window_width=window_width,center=window_center)[1] # flux in the window
-                continuum_level = np.percentile(flux_window,pctile)
-                continuum_channels = flux_window > continuum_level
+                continuum_level_lower = np.percentile(flux_window,pctile_lower)
+                continuum_level_upper = np.percentile(flux_window,pctile_upper)
+                continuum_channels = (flux_window > continuum_level_lower) & (flux_window < continuum_level_upper)
 
                 # add the continuum channels as True to the boolean array
                 end += len(continuum_channels) # end index of the window
@@ -157,7 +159,7 @@ class DataHandling:
         ax.set_xlabel('Velocity (km/s)')
         ax.set_ylabel('Flux (mJy)')
         ax.set_title(f"Continuum fit {self.transition}")
-        plt.savefig(f"{self.cwd}/figures/continuumfit/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/continuumfit/{self.transition}.png")
         plt.clf()
         
         return continuumflux.value
@@ -172,7 +174,7 @@ class DataHandling:
                                             p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,80]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
             
-            if np.sum(fitstd/fitparameters) > 2.1: # reject the fit if relative uncertainties on average larger than 0.7
+            if np.sum(fitstd/fitparameters) > 0.9: # reject the fit if relative uncertainties on average larger than 0.3
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
@@ -193,7 +195,7 @@ class DataHandling:
         plt.plot(fit_v, fit_flux, '-', label='fit')
         plt.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
         plt.legend()
-        plt.savefig(f"{self.cwd}/figures/fit/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/fit/{self.transition}.png")
         plt.clf()
 
         return fit_v, fit_flux, uncertainty_gauss
@@ -229,7 +231,7 @@ class DataHandling:
         plt.plot(velocities, flux)
         plt.axvspan(-window_width,-self.fitlinewidth,color='grey',alpha=0.5)
         plt.axvspan(self.fitlinewidth,window_width,color='grey',alpha=0.5)
-        plt.savefig(f'{self.cwd}/figures/std/{self.transition}.png')
+        plt.savefig(f'{self.exdir}/figures/std/{self.transition}.png')
         #plt.show()
         plt.clf()
 
@@ -256,7 +258,7 @@ class DataHandling:
 
         plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
         plt.step(wvl_region, flux_region,where='mid')
-        plt.savefig(f'{self.cwd}/figures/std/continuum_{self.transition}.png')
+        plt.savefig(f'{self.exdir}/figures/std/continuum_{self.transition}.png')
         #plt.show()
         plt.clf()
 
@@ -276,8 +278,11 @@ class DataHandling:
     
     def GetIntegratedFlux(self, uncertainty_method='easy'):
         wavelengths,flux = self.ReadData()
-        flux = self.ExtinctionCorrection(wavelengths, flux) # correct for extinction
+        if self.A_k is not None:
+            flux = self.ExtinctionCorrection(wavelengths, flux) # correct for extinction
         integrated_fluxes =  {} ; integrated_fluxes_unc = {}
+
+        self.centers_valid = self.centers.copy() # save the centers without errors
 
         for transition in self.centers.keys():
             self.transition = transition # to pass to other functions
@@ -290,6 +295,7 @@ class DataHandling:
             velocities = DataHandling.VConvert(wavelengths, self.centers[transition]) # velocity conversion helps select the line region
             domain = np.abs(velocities) < self.regionwidth 
             region_v = velocities[domain] ; region_flux = flux[domain]
+
             
             # plot the line and its region; visually inspect if the line is there
             self.PlotLine(region_v,region_flux)
@@ -311,7 +317,7 @@ class DataHandling:
             plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
             plt.xlabel('Velocity (km/s)')
             plt.ylabel('Flux (mJy)')
-            plt.savefig(f"{self.cwd}/figures/continuumsubtracted/{transition}.pdf")
+            plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{transition}.png")
             plt.clf()
             #plt.show()
             
@@ -322,6 +328,11 @@ class DataHandling:
             # select the line
             line_v, line_reg_flux = DataHandling.WindowRegion(region_v, region_flux,
                                                 window_width=self.fitlinewidth, exclude=False)[:-1]
+            
+            if np.sum(np.isnan(region_flux)) > 0.2*len(region_flux): # if more than 20% of the region is NaN, move to next element in loop
+                del self.centers_valid[transition]
+                print(f'Too many NaNs in region, skipping {transition} and deleting from centers dictionary')
+                continue
             
             fit_v, fit_flux, uncertainty_gauss = self.PerformFit(line_v, line_reg_flux, uncertainty_flux)
             

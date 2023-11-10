@@ -10,7 +10,7 @@ class RotationDiagram:
 
     def __init__(self):
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
-        self.cwd = os.getcwd()
+        self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
 
     def ReadHITRAN(self):
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
@@ -144,7 +144,7 @@ class RotationDiagram:
         ax.set_xlabel('Energy of upper level (erg)')
         ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
         ax.legend()
-        fig.savefig(f"{self.cwd}/figures/rotationdiagram.png")
+        fig.savefig(f"{self.exdir}/figures/rotationdiagram.png")
         plt.show()
 
         N_total, N_total_unc = self.C_convert(*fitparameters, fitstd[0]) # convert constant C to a column density
