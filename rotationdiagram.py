@@ -11,6 +11,7 @@ class RotationDiagram:
     def __init__(self):
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
+        self.position = None
 
     def ReadHITRAN(self):
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
@@ -87,7 +88,6 @@ class RotationDiagram:
         return C - E*u.erg / (c.k_B * T*u.K) # this calculates ln(N_u / g_u)
     
     def Boltzmann_sigma(self, E, T, C_unc, T_unc):
-        print(C_unc, T_unc)
         return np.sqrt( (C_unc)**2 + (E*u.erg / (c.k_B * (T*u.K)**2) * T_unc*u.K)**2 ) # this calculates the uncertainty on ln(N_u / g_u)
     
     def C_convert(self, C_fit, T_fit, C_unc):
@@ -130,6 +130,7 @@ class RotationDiagram:
         fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], sigma=Nu_gu_transitions_unc[permitted],
                                                 p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf]), absolute_sigma=True) 
         fitstd = np.sqrt(np.diag(covariance))
+        print(covariance)
 
         fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
         fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
@@ -144,7 +145,7 @@ class RotationDiagram:
         ax.set_xlabel('Energy of upper level (erg)')
         ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
         ax.legend()
-        fig.savefig(f"{self.exdir}/figures/rotationdiagram.png")
+        fig.savefig(f"{self.exdir}/figures/rotationdiagram/rotationdiagram{self.position}.png")
         plt.show()
 
         N_total, N_total_unc = self.C_convert(*fitparameters, fitstd[0]) # convert constant C to a column density

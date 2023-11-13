@@ -12,10 +12,28 @@ from scipy.signal import savgol_filter
 from dataclasses import dataclass, field
 from astropy.nddata import StdDevUncertainty
 
+def CatchFileNotFoundError(function):
+    ''' Catch FileNotFoundError and create the directory if it doesn't exist;
+        used for the plotting functions as decorator 
+    '''
+    def wrapper(*args, **kwargs):
+        try:
+            result = function(*args, **kwargs)
+        except FileNotFoundError as e:
+            path = str(e).split("'")[1]
+            if os.path.isfile(path):
+                raise e
+            else:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                result = function(*args, **kwargs)
+        return result
+    return wrapper
+
+
 @dataclass
 class DataHandling:
     specfilename: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/HH26.dat'        # file with spectrum
-    extinctionfile: str = 'extinction.dat'                                         # file with extinction coefficients; McClure 2009
+    extinctionfile: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/extinction.dat' # file with extinction coefficients; McClure 2009
     regionwidth: int = 5000                                                        # the region around the line to consider for continuum
     fitlinewidth: int = 300                                                        # the width around the line to consider for fitting   
     A_k: float = 3.2                                                               # extinction in K-band for this particular source; Antoniucci et al. 2007                   
@@ -32,6 +50,8 @@ class DataHandling:
                     '(0,0) S(2)':(12.14125,12.25875),'(0,0) S(1)':(17.11125,17.20625),
                     '(0,0) S(0)':(26.683,27.289)} )                                # continuum bounds in microns
     exdir: str = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'                     # directory with extra files e.g. figures
+    position: str = 'unspecified'                                                  # position of the source
+    mute: bool = False                                                             # if True, no print statements
 
         
     def ReadData(self):
@@ -86,6 +106,7 @@ class DataHandling:
                         else (velocities < center+window_width) & (velocities > center-window_width)
         return velocities[window], flux[window], window
 
+    @CatchFileNotFoundError
     def PlotLine(self, v, flux):
         ''' Visually inspect if the line is there '''
         plt.title(self.transition)
@@ -93,7 +114,7 @@ class DataHandling:
         plt.xlabel('Velocity (km/s)')
         plt.ylabel('Flux (mJy)')
         plt.axvline(0,color='k',alpha=0.7)
-        plt.savefig(f"{self.exdir}/figures/original/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/original/{self.position}/{self.transition}.png")
         plt.clf()
 
     #############################################
@@ -115,6 +136,7 @@ class DataHandling:
         
         return continuumflux
 
+    @CatchFileNotFoundError
     def ContinuumSubtract(self, v, flux, pctile_upper=90, pctile_lower=55, num_windows=10):
         ''' Continuum subtraction routine '''
 
@@ -159,11 +181,12 @@ class DataHandling:
         ax.set_xlabel('Velocity (km/s)')
         ax.set_ylabel('Flux (mJy)')
         ax.set_title(f"Continuum fit {self.transition}")
-        plt.savefig(f"{self.exdir}/figures/continuumfit/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/continuumfit/{self.position}/{self.transition}.png")
         plt.clf()
         
         return continuumflux.value
     
+    @CatchFileNotFoundError
     def PerformFit(self, line_v, line_reg_flux, uncertainty):
         ''' Perform a Gaussian fit to the line; return the fitted Gaussian and its uncertainty '''
         num_interpolated_points = 500 # number of points to interpolate the fit to
@@ -171,15 +194,18 @@ class DataHandling:
         try: # if fit fails, a RuntimeError will be raised; in that case, set all fit parameters to 0
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
             fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty*np.ones(line_reg_flux.shape),
-                                            p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,80]), absolute_sigma=True) 
+                                            p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,120]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
             
-            if np.sum(fitstd/fitparameters) > 0.9: # reject the fit if relative uncertainties on average larger than 0.3
+            if fitstd[0]/fitparameters[0]+fitstd[2]/fitparameters[2] > 0.6: # reject the fit if relative uncertainties on average larger than 0.3
+                if not self.mute:
+                    print(f'Fit for {self.transition} rejected because of large uncertainties. {fitparameters} {fitstd}')
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
-                print(f'Fit accepted for {self.transition}')
-                print(f', '.join([str(word) + " = " + '{:.2E}'.format(param) + " +/- " + '{:.2E}'.format(std) for word,param,std in zip(['C', 'mu', 'sigma'],fitparameters,fitstd)]))
+                if not self.mute:
+                    print(f'Fit accepted for {self.transition}')
+                    print(f', '.join([str(word) + " = " + '{:.2E}'.format(param) + " +/- " + '{:.2E}'.format(std) for word,param,std in zip(['C', 'mu', 'sigma'],fitparameters,fitstd)]))
         except RuntimeError: 
             fitparameters = (0,0,0)
             fitstd = (0,0,0)
@@ -195,7 +221,7 @@ class DataHandling:
         plt.plot(fit_v, fit_flux, '-', label='fit')
         plt.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
         plt.legend()
-        plt.savefig(f"{self.exdir}/figures/fit/{self.transition}.png")
+        plt.savefig(f"{self.exdir}/figures/fit/{self.position}/{self.transition}.png")
         plt.clf()
 
         return fit_v, fit_flux, uncertainty_gauss
@@ -216,7 +242,7 @@ class DataHandling:
 
         return int_flux, int_flux.uncertainty
     
-
+    @CatchFileNotFoundError
     def FindSpectrumUncertainty_easy(self, velocities, flux):
         ''' Find the uncertainty in the flux density for each line by taking the standard deviation of the flux in a region around the line.
             Consider region between +- 300 to +- 1000 km/s around the line. 
@@ -231,7 +257,7 @@ class DataHandling:
         plt.plot(velocities, flux)
         plt.axvspan(-window_width,-self.fitlinewidth,color='grey',alpha=0.5)
         plt.axvspan(self.fitlinewidth,window_width,color='grey',alpha=0.5)
-        plt.savefig(f'{self.exdir}/figures/std/{self.transition}.png')
+        plt.savefig(f'{self.exdir}/figures/std/{self.position}/{self.transition}.png')
         #plt.show()
         plt.clf()
 
@@ -240,6 +266,7 @@ class DataHandling:
     def slope(self, x, a, b):
         return a*x + b
 
+    @CatchFileNotFoundError
     def FindUncertainty_bycontinuum(self, wavelengths, flux, continuum_bounds_line):
         ''' Find the uncertainty in the flux density for each line by taking the standard deviation of the flux in a region that clearly has little absorption.
             Define the relevant regions by hand (in wavelengths)! Continuum_bounds is a list of the start and end of the regions.
@@ -258,7 +285,7 @@ class DataHandling:
 
         plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
         plt.step(wvl_region, flux_region,where='mid')
-        plt.savefig(f'{self.exdir}/figures/std/continuum_{self.transition}.png')
+        plt.savefig(f'{self.exdir}/figures/std/{self.position}/continuum_{self.transition}.png')
         #plt.show()
         plt.clf()
 
@@ -275,7 +302,7 @@ class DataHandling:
 
         return flux_uncertainty # dependent on velocity, so is an array
 
-    
+    @CatchFileNotFoundError
     def GetIntegratedFlux(self, uncertainty_method='easy'):
         wavelengths,flux = self.ReadData()
         if self.A_k is not None:
@@ -317,7 +344,7 @@ class DataHandling:
             plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
             plt.xlabel('Velocity (km/s)')
             plt.ylabel('Flux (mJy)')
-            plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{transition}.png")
+            plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{self.position}/{transition}.png")
             plt.clf()
             #plt.show()
             
