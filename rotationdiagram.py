@@ -6,12 +6,14 @@ import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 from hapi import *
 
+from decorators import CatchFileNotFoundError
+
 class RotationDiagram:
 
-    def __init__(self):
+    def __init__(self, position=None):
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
-        self.position = None
+        self.position = position
 
     def ReadHITRAN(self):
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
@@ -97,6 +99,7 @@ class RotationDiagram:
         N_unc = np.abs(N*C_unc)
         return N, N_unc
     
+    @CatchFileNotFoundError
     def FitRotationDiagram(self, centers, integrated_fluxes, integrated_fluxes_unc):
         ''' Fit a Boltzmann distribution to the rotation diagram.
             centers: dictionary with the transition names and linecenters (in micron)
