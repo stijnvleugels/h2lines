@@ -12,12 +12,12 @@ from scipy.signal import savgol_filter
 from dataclasses import dataclass, field
 from astropy.nddata import StdDevUncertainty
 
-from decorators import CatchFileNotFoundError
+from decorators import CatchFileNotFoundError, profile
 
 
 @dataclass
 class DataHandling:
-    specfilename: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/HH26.dat'        # file with spectrum
+    specfilename: str = None                                                        # file with spectrum; if not specified, need wvl/flux supplied
     extinctionfile: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/extinction.dat' # file with extinction coefficients; McClure 2009
     regionwidth: int = 5000                                                        # the region around the line to consider for continuum
     fitlinewidth: int = 300                                                        # the width around the line to consider for fitting   
@@ -36,7 +36,8 @@ class DataHandling:
                     '(0,0) S(0)':(26.683,27.289)} )                                # continuum bounds in microns
     exdir: str = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'                     # directory with extra files e.g. figures
     position: str = 'unspecified'                                                  # position of the source
-    mute: bool = False                                                             # if True, no print statements
+    mute: bool = False                                                             # if True, no print statements (on fit rejection/acception)
+    muteplots: bool = True                                                         # if True, no plots made and are saved
 
         
     def ReadData(self):
@@ -63,7 +64,12 @@ class DataHandling:
             raise ValueError('A_k is out of range')
         
         # interpolate to wavelength grid of flux and smooth
-        A_l_intp = interp1d(extinction_data['wavelength'], A_l)(wavelengths)
+        try:
+            A_l_intp = interp1d(extinction_data['wavelength'], A_l)(wavelengths)
+        except ValueError: # implemented this for whole cube implementation, want this gone....
+            print('Wavelengths out of range of extinction curve. Returning original flux.')
+            return flux
+        
         A_l_intp_smooth = savgol_filter(A_l_intp, window_length=window_length, polyorder=3)
         flux_ext = flux*10**(A_l_intp_smooth/2.5)
 
@@ -159,15 +165,16 @@ class DataHandling:
         # while Specutils needs wavelengths, not velocities, we are performing a fit and not computing statistics, so velocities are ok. 
         continuumflux = DataHandling.FitContinuum(excline_v[window_channels],excline_flux[window_channels],v)
         
-        # plot with spectrum
-        f, ax = plt.subplots()
-        ax.plot(v,continuumflux)
-        ax.plot(v,flux,alpha=0.5)
-        ax.set_xlabel('Velocity (km/s)')
-        ax.set_ylabel('Flux (mJy)')
-        ax.set_title(f"Continuum fit {self.transition}")
-        plt.savefig(f"{self.exdir}/figures/continuumfit/{self.position}/{self.transition}.png")
-        plt.clf()
+        if not self.muteplots:
+            # plot with spectrum
+            f, ax = plt.subplots()
+            ax.plot(v,continuumflux)
+            ax.plot(v,flux,alpha=0.5)
+            ax.set_xlabel('Velocity (km/s)')
+            ax.set_ylabel('Flux (mJy)')
+            ax.set_title(f"Continuum fit {self.transition}")
+            plt.savefig(f"{self.exdir}/figures/continuumfit/{self.position}/{self.transition}.png")
+            plt.clf()
         
         return continuumflux.value
     
@@ -200,14 +207,15 @@ class DataHandling:
         fit_flux = self.Gauss(fit_v, *fitparameters)
         uncertainty_gauss = self.GaussUncertainty(fit_v, fit_flux, *fitparameters, *fitstd) # this is the uncertainty on each channel of the gaussian
 
-        # plot the fit, save it
-        plt.title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
-        plt.step(line_v,line_reg_flux, label='data', where='mid')
-        plt.plot(fit_v, fit_flux, '-', label='fit')
-        plt.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
-        plt.legend()
-        plt.savefig(f"{self.exdir}/figures/fit/{self.position}/{self.transition}.png")
-        plt.clf()
+        if not self.muteplots:
+            # plot the fit, save it
+            plt.title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
+            plt.step(line_v,line_reg_flux, label='data', where='mid')
+            plt.plot(fit_v, fit_flux, '-', label='fit')
+            plt.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
+            plt.legend()
+            plt.savefig(f"{self.exdir}/figures/fit/{self.position}/{self.transition}.png")
+            plt.clf()
 
         return fit_v, fit_flux, uncertainty_gauss
     
@@ -238,13 +246,14 @@ class DataHandling:
         flux_region = DataHandling.WindowRegion(flux_region[0], flux_region[1], window_width=window_width, exclude=False) # include 1000 km/s around the line
         flux_uncertainty = np.std(flux_region[1]) 
 
-        plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
-        plt.plot(velocities, flux)
-        plt.axvspan(-window_width,-self.fitlinewidth,color='grey',alpha=0.5)
-        plt.axvspan(self.fitlinewidth,window_width,color='grey',alpha=0.5)
-        plt.savefig(f'{self.exdir}/figures/std/{self.position}/{self.transition}.png')
-        #plt.show()
-        plt.clf()
+        if not self.muteplots:
+            plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
+            plt.plot(velocities, flux)
+            plt.axvspan(-window_width,-self.fitlinewidth,color='grey',alpha=0.5)
+            plt.axvspan(self.fitlinewidth,window_width,color='grey',alpha=0.5)
+            plt.savefig(f'{self.exdir}/figures/std/{self.position}/{self.transition}.png')
+            #plt.show()
+            plt.clf()
 
         return flux_uncertainty
     
@@ -268,11 +277,12 @@ class DataHandling:
 
         flux_uncertainty = np.std(flux_region)
 
-        plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
-        plt.step(wvl_region, flux_region,where='mid')
-        plt.savefig(f'{self.exdir}/figures/std/{self.position}/continuum_{self.transition}.png')
-        #plt.show()
-        plt.clf()
+        if not self.muteplots:
+            plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
+            plt.step(wvl_region, flux_region,where='mid')
+            plt.savefig(f'{self.exdir}/figures/std/{self.position}/continuum_{self.transition}.png')
+            #plt.show()
+            plt.clf()
 
         return flux_uncertainty
     
@@ -288,8 +298,23 @@ class DataHandling:
         return flux_uncertainty # dependent on velocity, so is an array
 
     @CatchFileNotFoundError
-    def GetIntegratedFlux(self, uncertainty_method='easy'):
-        wavelengths,flux = self.ReadData()
+    # @profile
+    def GetIntegratedFlux(self, uncertainty_method='easy', wavelengths=None, flux=None):
+        ''' Finds the integrated flux for each spectral line as specified by centers by fitting a Gaussian to the line.
+            uncertainty_method: easy = find the uncertainty in the flux by taking the standard deviation of the flux in a region around the line
+            wavelengths, flux: if no specfilename is given, the wavelength and flux of the spectrum must be specified
+                
+            Returns:    integrated_fluxes (integrated fluxes of the lines in centers dict)
+                        integrated_fluxes_unc (uncertainties on the integrated fluxes of the lines in centers dict)
+                        centers_valid  (the centers dictionary without the lines that failed to fit)
+        '''
+
+        if self.specfilename is not None:
+            print(f'Reading spectrum from {self.specfilename}')	
+            wavelengths,flux = self.ReadData()
+        elif wavelengths is None or flux is None:
+            raise ValueError('If no specfilename is given, wavelengths and flux must be specified')
+        
         if self.A_k is not None:
             flux = self.ExtinctionCorrection(wavelengths, flux) # correct for extinction
         integrated_fluxes =  {} ; integrated_fluxes_unc = {}
@@ -308,9 +333,9 @@ class DataHandling:
             domain = np.abs(velocities) < self.regionwidth 
             region_v = velocities[domain] ; region_flux = flux[domain]
 
-            
             # plot the line and its region; visually inspect if the line is there
-            self.PlotLine(region_v,region_flux)
+            if not self.muteplots:
+                self.PlotLine(region_v,region_flux)
             
             # continuum subtract
             continuumflux = self.ContinuumSubtract(region_v, region_flux)
@@ -324,14 +349,15 @@ class DataHandling:
             else:
                 raise ValueError('uncertainty_method must be easy or bycontinuum')
 
-            plt.title(f"Continuum subtracted {transition}")
-            plt.plot(region_v, region_flux)
-            plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
-            plt.xlabel('Velocity (km/s)')
-            plt.ylabel('Flux (mJy)')
-            plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{self.position}/{transition}.png")
-            plt.clf()
-            #plt.show()
+            if not self.muteplots:
+                plt.title(f"Continuum subtracted {transition}")
+                plt.plot(region_v, region_flux)
+                plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
+                plt.xlabel('Velocity (km/s)')
+                plt.ylabel('Flux (mJy)')
+                plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{self.position}/{transition}.png")
+                plt.clf()
+                #plt.show()
             
             ########################################
             ### Gaussian fit and integrated flux ###

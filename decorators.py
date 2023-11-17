@@ -1,9 +1,14 @@
 import os
+import functools
+from line_profiler import LineProfiler
+
+profiler = LineProfiler()
 
 def CatchFileNotFoundError(function):
     ''' Catch FileNotFoundError and create the directory if it doesn't exist;
-        used for the plotting functions as decorator 
-    '''
+        if the error is not caused by a missing directory, raise the error '''
+
+    @functools.wraps(function)
     def wrapper(*args, **kwargs):
         try:
             result = function(*args, **kwargs)
@@ -16,3 +21,14 @@ def CatchFileNotFoundError(function):
                 result = function(*args, **kwargs)
         return result
     return wrapper
+
+def profile(function):
+    ''' Profile a function using line_profiler '''
+
+    @functools.wraps(function)
+    def inner(*args, **kwargs):
+        profiler.add_function(function)
+        profiler.enable_by_count()
+        profiler.print_stats()
+        return function(*args, **kwargs)
+    return inner

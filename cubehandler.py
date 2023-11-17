@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 
 class CubeHandler:
 
-    def __init__(self, instrument, instr_dir, coords):
+    def __init__(self, instrument, instr_dir, annuluscoords_dict=None):
         ''' Init parameters:
             - instrument (str): 'NIRSpec' or 'MIRI'
             - nir_dir (str): path to instrument data directory
@@ -20,7 +20,7 @@ class CubeHandler:
 
         self.instrument = instrument
         self.instr_dir = instr_dir
-        self.coords = coords
+        self.annuluscoords_dict = annuluscoords_dict
         self.savetxtdir = 'C:/Users/stijn/Documents/jaar 2/MRP_data/txtfiles/'
 
     ###################################
@@ -63,63 +63,79 @@ class CubeHandler:
     ### Spectrum reading methods ###
     ################################
 
-    def ExtractSpec(self, addon ='', norm=True):
-        ''' Reads NIRSpec/MIRI spectra and does aperture extraction '''
+    def ReadChannel(self, name):
+        ''' Reads NIRSpec/MIRI spectra fits files '''
 
-        dic_cube = {}
+        data,he = fits.getdata(name, header=True)
+        data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
+        wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
+        
+        return wav, data, he
+
+    def ApertureExtract(self, norm=True):
+        ''' Perfroms aperture extraction for NIRSpec/MIRI '''
+
+        dic_cube_allcoords = {position:{} for position in self.annuluscoords_dict.keys()}
         
         # define variables based on instrument
         if self.instrument == 'NIRSpec':
             names = glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))
-            n_channels = 2
             radius_scale = 2.0
         elif self.instrument == 'MIRI':
             names = np.sort(glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))).reshape((4,3))[:,::-1].reshape((12))
-            n_channels = 12
             radius_scale = 1.5
 
-        for i in range(n_channels): 
-            data,he = fits.getdata(names[i], header=True)
-            data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
-            wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
+        for i in range(len(names)): # loop this way because we only want to read the data once
+            wav, data, he = self.ReadChannel(names[i])
             w = WCS(he)
+            # data,he = fits.getdata(names[i], header=True)
+            # data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
+            # wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
             resolution = wav*1e-6/6.5*206265 # is used to scale the mask with the resolution at each wavelength 
 
-            mask = np.zeros_like(data)
-            data_masked = data.copy()
-            coord = SkyCoord(self.coords, frame='fk5')
+            for position, coords in self.annuluscoords_dict.items():
 
-            xcent,ycent,_ = w.world_to_pixel(coord,0*u.m)
+                mask = np.zeros_like(data)
+                data_masked = data.copy()
+                coord = SkyCoord(coords, frame='fk5')
 
-            # mask aperture in each order
-            for mask_frame_i,mask_frame in enumerate(mask):
-                mask_radius = 1/(he['cdelt1']*3600*radius_scale) # mask aperture with constant radius of 1 arcsec
-                data_masked[mask_frame_i,~CubeHandler.rmask(mask_frame, mask_radius, xcent-1, ycent)] = np.nan # set everything outside aperture to nan
+                xcent,ycent,_ = w.world_to_pixel(coord,0*u.m)
 
-            spec = np.nansum(data_masked,axis = (1,2))    
-            dic_cube[f"ch{i+1}"] = (wav,data,spec)
+                # mask aperture in each order
+                for mask_frame_i,mask_frame in enumerate(mask):
+                    mask_radius = 1/(he['cdelt1']*3600*radius_scale) # mask aperture with constant radius of 1 arcsec
+                    data_masked[mask_frame_i,~CubeHandler.rmask(mask_frame, mask_radius, xcent-1, ycent)] = np.nan # set everything outside aperture to nan
 
-            CubeHandler.wfits(data_masked, names[i].strip('.fits')+"data_masked"+addon+".fits")
+                spec = np.nansum(data_masked, axis = (1,2))    
+                dic_cube_allcoords[position][f"ch{i+1}"] = (wav, data, spec)
+
+            # dic_cube[f"ch{i+1}"] = (wav, data, spec)
+
+            # CubeHandler.wfits(data_masked, names[i].strip('.fits')+"data_masked"+position+".fits")
             
         if not norm:
-            return dic_cube
+            return dic_cube_allcoords
     
         # normalise channels to each other in overlap region
-        spec_cube = {}
-        spec_cube['ch1'] = (dic_cube[f'ch1'][0],dic_cube[f'ch1'][2],dic_cube[f'ch1'][2])
+        spec_cube_allcoords = {position:{} for position in self.annuluscoords_dict.keys()}
 
-        for i in np.arange(1,n_channels):
-            level_wav,_,level_flux = spec_cube[f'ch{i}']
-            data_wav,data_cube,data_flux = dic_cube[f'ch{i+1}']
+        for position, coords in self.annuluscoords_dict.items():
+            spec_cube_allcoords[position]['ch1'] = (dic_cube_allcoords[position][f'ch1'][0],
+                                                 dic_cube_allcoords[position][f'ch1'][2],
+                                                 dic_cube_allcoords[position][f'ch1'][2])
 
-            level_mask = level_wav > data_wav.min()
-            data_mask  = data_wav < level_wav.max()
+            for i in np.arange(1,len(names)):
+                level_wav,_,level_flux = spec_cube_allcoords[position][f'ch{i}']
+                data_wav,data_cube,data_flux = dic_cube_allcoords[position][f'ch{i+1}']
 
-            normfac = np.nanmedian(level_flux[level_mask]) / np.nanmedian(data_flux[data_mask])
-            # print(f"normfac of order ch{i+1}: {normfac}")
-            spec_cube[f'ch{i+1}'] = data_wav,data_flux,data_flux*normfac
+                level_mask = level_wav > data_wav.min()
+                data_mask  = data_wav < level_wav.max()
 
-        return spec_cube
+                normfac = np.nanmedian(level_flux[level_mask]) / np.nanmedian(data_flux[data_mask])
+                # print(f"normfac of order ch{i+1}: {normfac}")
+                spec_cube_allcoords[position][f'ch{i+1}'] = data_wav,data_flux,data_flux*normfac
+
+        return spec_cube_allcoords
     
 
     ###############################
@@ -142,9 +158,10 @@ class CubeHandler:
         return wavout,dataout
     
     def MergeOrders(self, spec_cube):
-        ''' Merge the spectral orders into single spectrum '''
+        ''' Merge the spectral orders into single spectrum, given a dictionary with the orders '''
 
         wbin1,fbin1 = [],[]
+        
         for key, item  in spec_cube.items():
             wav_binned,flux_binned = CubeHandler.Rebin(item[0], item[2], 1)
             wbin1 += list(wav_binned) 
@@ -155,6 +172,23 @@ class CubeHandler:
 
         return wbin1,fbin1
     
+    #################################
+    ### Using the spectra methods ###
+    #################################
+
+    def GetBinnedSpec(self, spec_cube_allcoords):
+        ''' Get the spectrum from the spec_cube_allcoords dictionary '''
+
+        binned_spec = {}
+        for position, coords in self.annuluscoords_dict.items():
+            
+            spec_cube = spec_cube_allcoords[position]
+            wbin1,fbin1 = self.MergeOrders(spec_cube)
+            binned_spec[position] = (wbin1,fbin1)
+
+        return binned_spec
+
+
     def Write1DToTxt(self, wav, flux, filename):
         ''' Write the 1D spectrum to a txt file '''
         n_wls=np.size(wav)
