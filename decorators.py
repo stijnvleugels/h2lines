@@ -22,6 +22,21 @@ def CatchFileNotFoundError(function):
         return result
     return wrapper
 
+def CatchEmptySpecError(function):
+    ''' Catch errors related to empty spectra (e.g. no continuum data around the line) and return None instead '''
+
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        try:
+            result = function(*args, **kwargs)
+        except Exception as e:
+            if str(e) == 'Spectrum flux is empty or None.':
+                result = None
+            else:
+                raise e
+        return result
+    return wrapper
+
 def profile(function):
     ''' Profile a function using line_profiler '''
 

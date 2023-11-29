@@ -28,6 +28,40 @@ class CubeHandler:
     ###################################
 
     @staticmethod
+    def ApertureCenter(coords, he):
+        ''' Find the center of the aperture in the image
+            position: str; position in format 'hhmmss.sss ddmmss.sss'
+            radius: radius of the aperture in arcsec
+            Saves the center coordinates to self.annuluscoords_dict attribute
+        '''
+
+        w = WCS(he)
+        coord = SkyCoord(coords, frame='fk5')
+        xcent,ycent,_ = w.world_to_pixel(coord,0*u.m)
+
+        return xcent,ycent
+
+    def IntpAperture(self, position1, position2, num_intp=10):
+        ''' Interpolate the aperture coordinates between two positions
+            position1, position2: str; positions in format 'hhmmss.sss ddmmss.sss'
+            num_intp: number of interpolated positions between the two positions
+            Saves the interpolated coordinates to self.annuluscoords_dict attribute
+        '''
+
+        annuluscoords_dict = {}
+
+        position1_obj = SkyCoord(position1, frame='fk5') ; position2_obj = SkyCoord(position2, frame='fk5')
+
+        dec_intp = np.linspace(position1_obj.dec, position2_obj.dec, num=num_intp)
+        ra_intp = np.linspace(position1_obj.ra, position2_obj.ra, num=num_intp)
+
+        # write interpolated coordinates to dictionary
+        for i, (ra, dec) in enumerate(zip(ra_intp, dec_intp)):
+            annuluscoords_dict[f"_pos{i}"] = f"{ra} {dec}"
+
+        self.annuluscoords_dict = annuluscoords_dict
+
+    @staticmethod
     def rmask(im, r, xc=None, yc=None):
         ''' Create a mask with radius r around the center xc,yc in the image im '''
         rs = CubeHandler.rinpix(im, xc=xc, yc=yc)
@@ -87,7 +121,7 @@ class CubeHandler:
 
         for i in range(len(names)): # loop this way because we only want to read the data once
             wav, data, he = self.ReadChannel(names[i])
-            w = WCS(he)
+            
             # data,he = fits.getdata(names[i], header=True)
             # data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
             # wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
@@ -97,9 +131,8 @@ class CubeHandler:
 
                 mask = np.zeros_like(data)
                 data_masked = data.copy()
-                coord = SkyCoord(coords, frame='fk5')
 
-                xcent,ycent,_ = w.world_to_pixel(coord,0*u.m)
+                xcent, ycent = CubeHandler.ApertureCenter(coords, he)
 
                 # mask aperture in each order
                 for mask_frame_i,mask_frame in enumerate(mask):
@@ -157,7 +190,8 @@ class CubeHandler:
 
         return wavout,dataout
     
-    def MergeOrders(self, spec_cube):
+    @staticmethod
+    def MergeOrders(spec_cube):
         ''' Merge the spectral orders into single spectrum, given a dictionary with the orders '''
 
         wbin1,fbin1 = [],[]
@@ -183,11 +217,10 @@ class CubeHandler:
         for position, coords in self.annuluscoords_dict.items():
             
             spec_cube = spec_cube_allcoords[position]
-            wbin1,fbin1 = self.MergeOrders(spec_cube)
+            wbin1,fbin1 = CubeHandler.MergeOrders(spec_cube)
             binned_spec[position] = (wbin1,fbin1)
 
         return binned_spec
-
 
     def Write1DToTxt(self, wav, flux, filename):
         ''' Write the 1D spectrum to a txt file '''

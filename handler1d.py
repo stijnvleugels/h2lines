@@ -12,7 +12,7 @@ from scipy.signal import savgol_filter
 from dataclasses import dataclass, field
 from astropy.nddata import StdDevUncertainty
 
-from decorators import CatchFileNotFoundError, profile
+from decorators import CatchFileNotFoundError, profile, CatchEmptySpecError
 
 
 @dataclass
@@ -127,6 +127,7 @@ class DataHandling:
         
         return continuumflux
 
+    @CatchEmptySpecError
     @CatchFileNotFoundError
     def ContinuumSubtract(self, v, flux, pctile_upper=90, pctile_lower=55, num_windows=10):
         ''' Continuum subtraction routine '''
@@ -161,7 +162,10 @@ class DataHandling:
                 end += len(continuum_channels) # end index of the window
                 window_channels[begin:end] = continuum_channels
                 begin += len(continuum_channels) # begin index of the next window
-
+        
+        if np.sum(window_channels) < 0.3*len(window_channels): # if less than 30% of the channels are continuum, return None
+            ('Too few points for continuum')
+            return None
         # while Specutils needs wavelengths, not velocities, we are performing a fit and not computing statistics, so velocities are ok. 
         continuumflux = DataHandling.FitContinuum(excline_v[window_channels],excline_flux[window_channels],v)
         
@@ -217,7 +221,8 @@ class DataHandling:
             plt.savefig(f"{self.exdir}/figures/fit/{self.position}/{self.transition}.png")
             plt.clf()
 
-        return fit_v, fit_flux, uncertainty_gauss
+        blueshift = fitparameters[1] # km/s
+        return fit_v, fit_flux, uncertainty_gauss, blueshift
     
     @staticmethod
     def Gauss(X, C, mu, sigma):
@@ -296,6 +301,8 @@ class DataHandling:
         flux_uncertainty = np.sqrt(sigma_c_term**2 + sigma_mu_term**2 + sigma_sigma_term**2)
 
         return flux_uncertainty # dependent on velocity, so is an array
+    
+
 
     @CatchFileNotFoundError
     # @profile
@@ -309,6 +316,10 @@ class DataHandling:
                         centers_valid  (the centers dictionary without the lines that failed to fit)
         '''
 
+        integrated_fluxes =  {} ; integrated_fluxes_unc = {}
+        blueshifts = {}
+        self.centers_valid = self.centers.copy() # save the centers that we are able to fit given the data
+
         if self.specfilename is not None:
             print(f'Reading spectrum from {self.specfilename}')	
             wavelengths,flux = self.ReadData()
@@ -317,12 +328,14 @@ class DataHandling:
         
         if self.A_k is not None:
             flux = self.ExtinctionCorrection(wavelengths, flux) # correct for extinction
-        integrated_fluxes =  {} ; integrated_fluxes_unc = {}
-
-        self.centers_valid = self.centers.copy() # save the centers without errors
 
         for transition in self.centers.keys():
             self.transition = transition # to pass to other functions
+
+            if self.centers[transition] < wavelengths.min() or self.centers[transition] > wavelengths.max(): # if line is out of range, move to next element in loop
+                del self.centers_valid[transition]
+                # print(f'Line {transition} out of range, skipping and deleting from centers dictionary')
+                continue
 
             #############################################
             ### Continuum subtraction and uncertainty ###
@@ -339,6 +352,11 @@ class DataHandling:
             
             # continuum subtract
             continuumflux = self.ContinuumSubtract(region_v, region_flux)
+            if continuumflux is None: # if continuum subtraction fails (None is returned), move to next element in loop
+                del self.centers_valid[transition]
+                # print(f'Continuum fit for {transition} failed, skipping and deleting from centers dictionary')
+                continue
+
             region_flux -= continuumflux
 
             # find uncertainty on the flux in the spectrum; passed to the Gaussian fit later
@@ -372,7 +390,7 @@ class DataHandling:
                 print(f'Too many NaNs in region, skipping {transition} and deleting from centers dictionary')
                 continue
             
-            fit_v, fit_flux, uncertainty_gauss = self.PerformFit(line_v, line_reg_flux, uncertainty_flux)
+            fit_v, fit_flux, uncertainty_gauss, blueshift = self.PerformFit(line_v, line_reg_flux, uncertainty_flux)
             
             # astropy units conversion cannot handle Jy * um to erg / s / cm2 despite equivalencies
             # so do it manually beforehand.
@@ -384,6 +402,7 @@ class DataHandling:
             integrated_flux, integrated_flux_unc = self.IntegrateLine(line_lambda, line_lambdaflux, uncertainty_flux=line_lambdaflux_unc)
             integrated_fluxes[transition] = integrated_flux
             integrated_fluxes_unc[transition] = integrated_flux_unc
+            blueshifts[transition] = blueshift
 
-        return integrated_fluxes, integrated_fluxes_unc
+        return integrated_fluxes, integrated_fluxes_unc, blueshifts
     
