@@ -38,6 +38,7 @@ class DataHandling:
     position: str = 'unspecified'                                                  # position of the source
     mute: bool = False                                                             # if True, no print statements (on fit rejection/acception)
     muteplots: bool = True                                                         # if True, no plots made and are saved
+    uncertaintywindow_width: int = 1000                                            # width of the region to find the uncertainty in the spectrum, km/s
 
         
     def ReadData(self):
@@ -190,7 +191,7 @@ class DataHandling:
         try: # if fit fails, a RuntimeError will be raised; in that case, set all fit parameters to 0
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
             fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty*np.ones(line_reg_flux.shape),
-                                            p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+100,120]), absolute_sigma=True) 
+                                            p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,100]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
             
             if fitstd[0]/fitparameters[0]+fitstd[2]/fitparameters[2] > 0.6: # reject the fit if relative uncertainties on average larger than 0.3
@@ -222,7 +223,8 @@ class DataHandling:
             plt.clf()
 
         blueshift = fitparameters[1] # km/s
-        return fit_v, fit_flux, uncertainty_gauss, blueshift
+        sigma = fitparameters[2] # km/s
+        return fit_v, fit_flux, uncertainty_gauss, blueshift, sigma
     
     @staticmethod
     def Gauss(X, C, mu, sigma):
@@ -245,10 +247,11 @@ class DataHandling:
         ''' Find the uncertainty in the flux density for each line by taking the standard deviation of the flux in a region around the line.
             Consider region between +- 300 to +- 1000 km/s around the line. 
             Velocities, flux must be velocities and flux of region around the line.'''
-        window_width = 1000 # km/s
+        window_width = self.uncertaintywindow_width 
 
         flux_region = DataHandling.WindowRegion(velocities, flux,window_width=self.fitlinewidth, exclude=True) # exclude the line itself
         flux_region = DataHandling.WindowRegion(flux_region[0], flux_region[1], window_width=window_width, exclude=False) # include 1000 km/s around the line
+
         flux_uncertainty = np.std(flux_region[1]) 
 
         if not self.muteplots:
@@ -317,7 +320,7 @@ class DataHandling:
         '''
 
         integrated_fluxes =  {} ; integrated_fluxes_unc = {}
-        blueshifts = {}
+        blueshifts = {} ; sigmas = {}
         self.centers_valid = self.centers.copy() # save the centers that we are able to fit given the data
 
         if self.specfilename is not None:
@@ -390,7 +393,7 @@ class DataHandling:
                 print(f'Too many NaNs in region, skipping {transition} and deleting from centers dictionary')
                 continue
             
-            fit_v, fit_flux, uncertainty_gauss, blueshift = self.PerformFit(line_v, line_reg_flux, uncertainty_flux)
+            fit_v, fit_flux, uncertainty_gauss, blueshift, sigma = self.PerformFit(line_v, line_reg_flux, uncertainty_flux)
             
             # astropy units conversion cannot handle Jy * um to erg / s / cm2 despite equivalencies
             # so do it manually beforehand.
@@ -403,6 +406,7 @@ class DataHandling:
             integrated_fluxes[transition] = integrated_flux
             integrated_fluxes_unc[transition] = integrated_flux_unc
             blueshifts[transition] = blueshift
+            sigmas[transition] = sigma
 
-        return integrated_fluxes, integrated_fluxes_unc, blueshifts
+        return integrated_fluxes, integrated_fluxes_unc, blueshifts, sigmas
     
