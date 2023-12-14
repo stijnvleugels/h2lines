@@ -41,7 +41,7 @@ class DataHandling:
     uncertaintywindow_width: int = 1000                                            # width of the region to find the uncertainty in the spectrum, km/s
 
         
-    def ReadData(self):
+    def ReadData(self) -> tuple[np.ndarray, np.ndarray]:
         ''' Read .dat file; column 0 wavelengths, column 1 flux '''
         data = np.genfromtxt(self.specfilename, skip_header=1)
         wavelengths = data[:,0] # micron
@@ -306,10 +306,9 @@ class DataHandling:
         return flux_uncertainty # dependent on velocity, so is an array
     
 
-
     @CatchFileNotFoundError
     # @profile
-    def GetIntegratedFlux(self, uncertainty_method='easy', wavelengths=None, flux=None):
+    def GetIntegratedFlux(self, uncertainty_method='easy', wavelengths:np.ndarray=None, flux:np.ndarray=None) -> tuple[dict, dict, dict, dict]:
         ''' Finds the integrated flux for each spectral line as specified by centers by fitting a Gaussian to the line.
             uncertainty_method: easy = find the uncertainty in the flux by taking the standard deviation of the flux in a region around the line
             wavelengths, flux: if no specfilename is given, the wavelength and flux of the spectrum must be specified

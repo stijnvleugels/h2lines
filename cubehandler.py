@@ -11,11 +11,12 @@ import matplotlib.pyplot as plt
 
 class CubeHandler:
 
-    def __init__(self, instrument, instr_dir, annuluscoords_dict=None):
+    def __init__(self, instrument:str, instr_dir:str, annuluscoords_dict:dict=None) -> None:
         ''' Init parameters:
             - instrument (str): 'NIRSpec' or 'MIRI'
             - nir_dir (str): path to instrument data directory
-            - coords (str): central coordinates of the annulus, in format 'ra dec', hhmmss ddmmss
+            - annuluscoords_dict (dict): dictionary with the positions and coordinates of the annulus in the format 
+                                         {'_pos0': 'hhmmss.sss ddmmss.sss', '_pos1': 'hhmmss.sss ddmmss.sss', ...}
         '''
 
         self.instrument = instrument
@@ -28,11 +29,20 @@ class CubeHandler:
     ###################################
 
     @staticmethod
+    def GetCoordinatesAstropy(he:fits.header.Header) -> list:
+        ''' Find grid of coordinates in the image. Returns a list of 3 arrays: ra, dec, wavelength '''
+        
+        wcs_obj = WCS(he)
+        ny,nx = he['NAXIS2'],he['NAXIS1']
+        y,x = np.mgrid[:ny,:nx]
+        nz = np.zeros_like(x) # third axis is zeroes because it's the wavelength axis; does not matter for pixel coordinates
+        world_coords = wcs_obj.wcs_pix2world(x,y,nz,0) # 0 is origin 
+
+        return world_coords
+
+    @staticmethod
     def ApertureCenter(coords, he):
         ''' Find the center of the aperture in the image
-            position: str; position in format 'hhmmss.sss ddmmss.sss'
-            radius: radius of the aperture in arcsec
-            Saves the center coordinates to self.annuluscoords_dict attribute
         '''
 
         w = WCS(he)
@@ -97,10 +107,11 @@ class CubeHandler:
     ### Spectrum reading methods ###
     ################################
 
-    def ReadChannel(self, name):
-        ''' Reads NIRSpec/MIRI spectra fits files '''
+    @staticmethod
+    def ReadChannel(filename:str):
+        ''' Reads NIRSpec/MIRI spectra fits files given filename '''
 
-        data,he = fits.getdata(name, header=True)
+        data,he = fits.getdata(filename, header=True)
         data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
         wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
         
@@ -120,7 +131,7 @@ class CubeHandler:
             radius_scale = 1.5
 
         for i in range(len(names)): # loop this way because we only want to read the data once
-            wav, data, he = self.ReadChannel(names[i])
+            wav, data, he = CubeHandler.ReadChannel(names[i])
             
             # data,he = fits.getdata(names[i], header=True)
             # data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
@@ -210,7 +221,7 @@ class CubeHandler:
     ### Using the spectra methods ###
     #################################
 
-    def GetBinnedSpec(self, spec_cube_allcoords):
+    def GetBinnedSpec(self, spec_cube_allcoords:dict) -> dict:
         ''' Get the spectrum from the spec_cube_allcoords dictionary '''
 
         binned_spec = {}

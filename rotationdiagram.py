@@ -10,10 +10,11 @@ from decorators import CatchFileNotFoundError
 
 class RotationDiagram:
 
-    def __init__(self, position=None):
+    def __init__(self, position=None, plots=False):
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
         self.position = position
+        self.plots = plots
 
     def ReadHITRAN(self):
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
@@ -111,7 +112,8 @@ class RotationDiagram:
         E_upper = []
         Nu_gu_transitions = [] ; Nu_gu_transitions_unc = []
 
-        fig, ax = plt.subplots(figsize = (8,6))
+        if self.plots:
+            fig, ax = plt.subplots(figsize = (8,6))
         for transition in centers:
             # store the erg value of the upper level energy
             E_upper.append( ((transition_properties[transition]['Eupper'] / u.cm * c.h * c.c).to(u.erg)).value)
@@ -123,10 +125,11 @@ class RotationDiagram:
             N_log = np.log(N.value / transition_properties[transition]['gup']) ; N_log_unc = np.abs(N_unc / N) # calculate ln(Nu/gu) and uncertainty
             Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)
             
-            ax.errorbar(E_upper[-1], N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
-            if np.isfinite(N_log):
-                t = ax.text(E_upper[-1], N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
-                # t.set_bbox(dict(facecolor='white', alpha=0.5, edgecolor='white'))
+            if self.plots:
+                ax.errorbar(E_upper[-1], N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
+                if np.isfinite(N_log):
+                    t = ax.text(E_upper[-1], N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
+                    # t.set_bbox(dict(facecolor='white', alpha=0.5, edgecolor='white'))
             
         # convert to arrays, remove failed fits
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
@@ -134,29 +137,35 @@ class RotationDiagram:
         Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
 
         # Perform Boltzmann fit to the points
-        fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], sigma=Nu_gu_transitions_unc[permitted],
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,+np.inf]), absolute_sigma=True) 
+        fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
+                                              #sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,5000])) 
         fitstd = np.sqrt(np.diag(covariance))
+
+        if fitparameters[1] > 3000: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
+           fitparameters = (0, 0) ; fitstd = (0, 0)
         
         try:
             N_total, N_total_unc = self.C_convert(*fitparameters, fitstd[0]) # convert constant C to a column density
-        except:
-            print('T too high to get partition function; setting N_total to 0')
+        except: # T too high to get partition function
+            # print('T too high to get partition function; setting N_total to 0')
             N_total, N_total_unc = 0,0
 
         fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
         fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
         boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
 
-        ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
-        ax.fill_between(fit_E, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
-        ax.set_xlim(np.min(E_upper[permitted])-0.5e-13,np.max(E_upper[permitted])+0.5e-13)
-        ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.2,np.max(Nu_gu_transitions[permitted])+0.2)
-        ax.set_xlabel('Energy of upper level (erg)')
-        ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
-        ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
-        ax.legend()
-        fig.savefig(f"{self.exdir}/figures/rotationdiagram/rotationdiagram{self.position}.png")
-        plt.show()
+        if self.plots:
+            ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
+            ax.fill_between(fit_E, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
+            ax.set_xlim(np.min(E_upper[permitted])-0.5e-13,np.max(E_upper[permitted])+0.5e-13)
+            ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.2,np.max(Nu_gu_transitions[permitted])+0.2)
+            ax.set_xlabel('Energy of upper level (erg)')
+            ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
+            ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
+            ax.legend()
+            fig.savefig(f"{self.exdir}/figures/rotationdiagram/rotationdiagram{self.position}.png")
+            # plt.show()
+            plt.clf()
 
         return fit_E, fit_Nu_gu, fitparameters, fitstd, N_total, N_total_unc

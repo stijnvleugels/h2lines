@@ -3,7 +3,7 @@ from scipy.ndimage import rotate
 
 class BlueShifts:
 
-    def __init__(self, blueshift_image, xcenter, ycenter):
+    def __init__(self, blueshift_image:np.ndarray, xcenter:int, ycenter:int):
         self.blueshift_image = blueshift_image
         self.xcenter = xcenter
         self.ycenter = ycenter
@@ -13,7 +13,7 @@ class BlueShifts:
         self.blueshift_vlim = None
 
     @staticmethod
-    def SystematicVelocity():
+    def SystematicVelocity() -> float:
         ''' Find systematic velocity based on Na doublet and Brackett gamma lines in NIRSpec'''
         import cubehandler as ch
         import handler1d as dh1d
@@ -31,13 +31,13 @@ class BlueShifts:
 
         # get integrated fluxes for each position
         
-        datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=False)
+        datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=True)
         datahandler_hh26.centers = nirspec_centers_na
         # change the following values because it is a doublet and the lines are close together
         datahandler_hh26.uncertaintywindow_width = 2000 # in km/s
         datahandler_hh26.fitlinewidth = 500 # in km/s
         
-        int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.GetIntegratedFlux(uncertainty_method='easy',
+        _, _, blueshifts, _ = datahandler_hh26.GetIntegratedFlux(uncertainty_method='easy',
                                                                         wavelengths=spectrum[0],
                                                                         flux=spectrum[1])
         print(f'Found blueshifts: {blueshifts}')
@@ -67,7 +67,7 @@ class BlueShifts:
         self.xcenter = xcenter ; self.ycenter = ycenter
         self.blueshift_image = padded_arr
 
-    def VelocityMask(self, blueshift_image):
+    def VelocityMask(self, blueshift_image:np.ndarray):
         ''' Crop the cube to only include the outflow below the velocity limit '''
 
         blueshift_vlim = blueshift_image.copy()
@@ -82,14 +82,14 @@ class BlueShifts:
         blueshift_down = self.blueshift_vlim[:self.ycenter, self.xcenter-maxwidth:self.xcenter]
         return blueshift_up, blueshift_down
 
-    def RotateImage(self, angle):
+    def RotateImage(self, angle:float):
         ''' Rotate the image by a certain angle. Stores the rotated image in self.blueshift_rot '''
 
         blueshift_rot = rotate(self.blueshift_image, angle, reshape=False, order=0, cval=np.nan) # order=0 means nearest neighbour interpolation
         self.blueshift_rot = blueshift_rot
 
 
-    def FindOpeningAngle(self):
+    def FindOpeningAngle(self) -> float:
         ''' Finds the opening angle of the outflow below a certain velocity limit '''
         angles = []
 
