@@ -160,47 +160,43 @@ class Regridding(Maps):
         self.dec_lowres = dec_lowres
         self.kernel = kernel
 
-    def convolve_img(self) -> None:
-        ''' Convolve the line intensity maps to the lowest resolution channel '''
+    def convolve_img(self, property_dict) -> None:
+        ''' Convolve the property maps to the lowest resolution channel.
+            input: a dictionary with the property to convolve (e.g. linefluxes, blueshifts, sigmas)
+        '''
 
         self.get_lowres_properties() # get the reference grid and kernel
-        linefluxes_conv = {}
+        property_conv = {}
         emptypix_masks = {}
 
         print('Convolving line intensity maps...')
-        for transition, lineflux in self.linefluxes.items():
+        for transition, property in property_dict.items():
             # convolution kernel
 
-            lineflux[np.isnan(lineflux)] = 0 # set NaNs to 0; convolution does not work with NaNs
-            emptypix_mask = lineflux == 0 # save for later because convolution gives the NaNs and zeroes a value, but we need to filter them out again
+            property[np.isnan(property)] = 0 # set NaNs to 0; convolution does not work with NaNs
+            emptypix_mask = property == 0 # save for later because convolution gives the NaNs and zeroes a value, but we need to filter them out again
 
-            # convolve lineflux to reference with the kernel
-            convolved = convolve2d(lineflux, self.kernel, mode='same')
+            # convolve with kernel
+            convolved = convolve2d(property, self.kernel, mode='same')
             # convolved[emptypix_mask] = np.nan # set the NaNs and zeroes back to NaNs
-            linefluxes_conv[transition] = convolved
-
-            # plot the linefluxes
-            # fig = px.imshow(linefluxes_conv[transition], origin='lower', color_continuous_scale='Blues')
-            # fig.update_layout(plot_bgcolor='rgba(0,0,0,1)')
-            # fig.update_xaxes(title_text=f'Convolved line intensity map ({transition})')
-            # fig.write_image(f'{self.figuredir}convolved_{transition}.png')
+            property_conv[transition] = convolved
     
-        self.linefluxes_conv = linefluxes_conv
+        self.property_conv = property_conv
         self.emptypix_masks = emptypix_masks
 
     def regrid(self, plot:bool=True) -> dict:
-        ''' Regrid the convolved line intensity maps to the lowest resolution channel '''
+        ''' Regrid the convolved property map to the lowest resolution channel '''
 
         # if self.lineflux_conv is not defined, raise error
         try:
-            self.linefluxes_conv
+            self.property_conv
         except:
             raise ValueError('No convolved maps found. Run convolve_img() first.')
         
-        spec_regrid_dict = {}
+        regridded_dict = {}
         
         print('Regridding convolved line intensity map...')
-        for transition, lineflux_conv  in self.linefluxes_conv.items():
+        for transition, property_conv in self.property_conv.items():
             # get coordinates of original line intensity map
             _, _, he = self.wav_spec_he[transition]
             world_coords = ch.CubeHandler.GetCoordinatesAstropy(he)
@@ -211,10 +207,10 @@ class Regridding(Maps):
             dec_onedim = dec[:,0]
 
             # interpolate to low resolution grid
-            interpolator = RegularGridInterpolator((dec_onedim, ra_onedim), lineflux_conv, method='linear', bounds_error=False, fill_value=np.nan)
+            interpolator = RegularGridInterpolator((dec_onedim, ra_onedim), property_conv, method='linear', bounds_error=False, fill_value=np.nan)
             x, y = np.meshgrid(self.dec_lowres[:,0], self.ra_lowres[0,:], indexing='ij')
-            spec_regrid = interpolator((x, y))
-            spec_regrid_dict[transition] = spec_regrid
+            regridded = interpolator((x, y))
+            regridded_dict[transition] = regridded
 
             if plot:
                 # get onsource coordinates and produce plot
@@ -224,7 +220,7 @@ class Regridding(Maps):
                 self.source_dec = onsource_coordinates.dec.deg
 
                 plt.title(transition)
-                plt.pcolormesh(self.ra_lowres, self.dec_lowres, spec_regrid, cmap='cividis')
+                plt.pcolormesh(self.ra_lowres, self.dec_lowres, regridded, cmap='cividis')
                 plt.scatter(self.source_ra, self.source_dec, marker='x', color='red', s=100)
                 plt.gca().invert_xaxis()
                 plt.xlabel("RA")
@@ -233,7 +229,7 @@ class Regridding(Maps):
                 plt.savefig(f'{self.figuredir}regridded_{transition}_{self.kernel_method}.png')
                 plt.show()
 
-        return spec_regrid_dict
+        return regridded_dict
 
 
 

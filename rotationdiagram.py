@@ -138,8 +138,8 @@ class RotationDiagram:
 
         # Perform Boltzmann fit to the points
         fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
-                                              #sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,5000])) 
+                                              sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+                                              p0=[200,2000], bounds = ([0,0],[+np.inf,5000])) 
         fitstd = np.sqrt(np.diag(covariance))
 
         if fitparameters[1] > 3000: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
