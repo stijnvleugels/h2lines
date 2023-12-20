@@ -1,9 +1,12 @@
 import numpy as np
 from scipy.ndimage import rotate
 
+# TODO:
+# - subtract systematic velocity from blueshift image if user wants to
+
 class BlueShifts:
 
-    def __init__(self, blueshift_image:np.ndarray, xcenter:int, ycenter:int):
+    def __init__(self, blueshift_image:np.ndarray, xcenter:int, ycenter:int) -> None:
         self.blueshift_image = blueshift_image
         self.xcenter = xcenter
         self.ycenter = ycenter
@@ -30,8 +33,7 @@ class BlueShifts:
         binned_spec = cube_handler.GetBinnedSpec(spec_cube) 
         spectrum = binned_spec['_onsource']
 
-        # get integrated fluxes for each position
-        
+        # get integrated fluxes 
         datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=True)
         datahandler_hh26.centers = nirspec_centers_na
         # change the following values because it is a doublet and the lines are close together
@@ -44,6 +46,7 @@ class BlueShifts:
         print(f'Found blueshifts: {blueshifts}')
         blueshifts = np.array(list(blueshifts.values()))
         systemv = np.mean(blueshifts[blueshifts != 0]) # average over detected lines (if fit fails, blueshift is 0. Remove these values)
+
         return systemv # km/s
 
     def PadArray(self) -> None:
@@ -68,14 +71,14 @@ class BlueShifts:
         self.xcenter = xcenter ; self.ycenter = ycenter
         self.blueshift_image = padded_arr
 
-    def VelocityMask(self, blueshift_image:np.ndarray):
+    def VelocityMask(self, blueshift_image:np.ndarray) -> None:
         ''' Crop the cube to only include the outflow below the velocity limit '''
 
         blueshift_vlim = blueshift_image.copy()
         blueshift_vlim[blueshift_vlim > self.vlimit] = np.nan
         self.blueshift_vlim = blueshift_vlim
     
-    def SplitImage(self, maxwidth=11):
+    def SplitImage(self, maxwidth=11) -> tuple[np.ndarray, np.ndarray]:
         ''' Split the image into two halves, one for each side of the outflow.
             Works only if the outflow is symmetric about the horizontal axis drawn from the source. '''
         
