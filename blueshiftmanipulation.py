@@ -15,6 +15,7 @@ class BlueShifts:
     @staticmethod
     def SystematicVelocity() -> float:
         ''' Find systematic velocity based on Na doublet and Brackett gamma lines in NIRSpec'''
+
         import cubehandler as ch
         import handler1d as dh1d
 
@@ -45,7 +46,7 @@ class BlueShifts:
         systemv = np.mean(blueshifts[blueshifts != 0]) # average over detected lines (if fit fails, blueshift is 0. Remove these values)
         return systemv # km/s
 
-    def PadArray(self):
+    def PadArray(self) -> None:
         ''' Pad around the image so xcenter and ycenter are in the middle of the array '''
 
         yshape, xshape = self.blueshift_image.shape

@@ -10,14 +10,15 @@ from decorators import CatchFileNotFoundError
 
 class RotationDiagram:
 
-    def __init__(self, position=None, plots=False):
+    def __init__(self, position:str=None, plots:bool=False) -> None:
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
         self.position = position
         self.plots = plots
 
-    def ReadHITRAN(self):
+    def ReadHITRAN(self) -> dict:
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
+
         filehandle = open(self.filepath,'r')
         all_transition_properties = {'A':[],         # Einstein A coefficient (s^{-1})
                                     'Elower':[],     # Lower state energy (cm^{-1})
@@ -44,6 +45,7 @@ class RotationDiagram:
         all_transition_properties['Elower'] = 1 / all_transition_properties['Elower'] *10**4
         
         filehandle.close()
+
         return all_transition_properties
     
     @staticmethod
@@ -95,13 +97,20 @@ class RotationDiagram:
     
     def C_convert(self, C_fit, T_fit, C_unc):
         ''' Convert the constant C to a column density; C = ln(N/Q) '''
+
+        try: 
+            self.molecule_number
+            self.isotopologue_number
+        except:
+            raise ValueError('Must first run ReadHITRAN() to define molecule number and isotopologue number for partition function')
+        
         Q = RotationDiagram.FindPartitionFunction(molecule_number=self.molecule_number,isotopologue_number=self.isotopologue_number,T=T_fit)
         N = np.exp(C_fit) * Q
         N_unc = np.abs(N*C_unc)
         return N, N_unc
     
     @CatchFileNotFoundError
-    def FitRotationDiagram(self, centers, integrated_fluxes, integrated_fluxes_unc):
+    def FitRotationDiagram(self, centers, integrated_fluxes, integrated_fluxes_unc) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, float]:
         ''' Fit a Boltzmann distribution to the rotation diagram.
             centers: dictionary with the transition names and linecenters (in micron)
             integrated_fluxes: dictionary with the transition names and integrated fluxes (any unit)
