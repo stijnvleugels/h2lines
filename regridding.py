@@ -70,14 +70,13 @@ class Maps:
                                                                                         flux=spec[:,xpixel,ypixel])
 
                     if int_fluxes != {}:
-                        if blueshift == 0:
-                            blueshift = np.NaN
 
                         linefluxes[xpixel, ypixel] = int_fluxes[transition].value
                         linefluxes_unc[xpixel, ypixel] = int_flux_unc[transition].value
                         blueshifts[xpixel, ypixel] = blueshift[transition]
                         sigma[xpixel, ypixel] = sigma[transition]
 
+        blueshifts[blueshifts == 0] = np.NaN # set 0 values to NaNs
         return linefluxes, linefluxes_unc, blueshifts, sigma, coordinates
     
     def looptransitions_maps(self) -> tuple:
@@ -114,7 +113,7 @@ class Maps:
         ra = coordinates['ra'][0,:]
         dec = coordinates['dec'][:,0]
         im = ax.pcolormesh(ra, dec, map, **kwargs)
-        fig.colorbar(im, ax=ax)
+        fig.colorbar(im, ax=ax, label=kwargs['label'])
 
         return fig, ax
 
@@ -124,6 +123,7 @@ class Regridding(Maps):
 
     def __init__(self, filenames, linecenters:dict, 
                  kernel_method:str='sumfluxes', 
+                 kernel_width:int=10,
                  intp_method:str='linear',
                  map_to_regrid:list=['linefluxes','linefluxes_unc']) -> None:
         ''' Kernel method can be either 'lineintensity' or 'sumfluxes' '''
@@ -131,6 +131,7 @@ class Regridding(Maps):
         super().__init__(filenames, linecenters) # inherit from Maps class
         self.wav_spec_he = super().looptransitions_channeldata()
         self.kernel_method = kernel_method 
+        self.kernel_width = kernel_width
         self.intp_method = intp_method # interpolation method for regridding
 
         self.figuredir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/regridding/'
@@ -169,8 +170,14 @@ class Regridding(Maps):
         
         kernel /= np.nansum(kernel) # normalise kernel such that the sum is 1
         kernel[np.isnan(kernel)] = 0 # set NaNs to 0; convolution does not work with NaNs
+
+        # crop the kernel around the peak pixel, so that the center pixel of the convolution is the same location as before convolution
+        peakpixel = np.unravel_index(np.argmax(kernel), kernel.shape) # find the peak pixel of the kernel
+        kernel_cropped = kernel[peakpixel[0]-self.kernel_width:peakpixel[0]+self.kernel_width+1, 
+                                peakpixel[1]-self.kernel_width:peakpixel[1]+self.kernel_width+1
+                                ] # draw a square around the peak pixel
         
-        return kernel
+        return kernel, kernel_cropped
 
     def get_lowres_properties(self) -> None:
         ''' Find the lowest resolution channel with line detections and return its ra, dec and kernel '''
@@ -189,7 +196,7 @@ class Regridding(Maps):
             ra_lowres, dec_lowres = world_coords[0], world_coords[1]
 
             # the kernel (normalised such that the sum of the kernel is 1)
-            kernel = self.get_kernel(transition)
+            kernel, kernel_cropped = self.get_kernel(transition)
 
             if prev_res > header['CDELT2']:
                 raise ValueError('The headers (and therefore the linecenters dict) are not ordered in decreasing resolution.')
@@ -198,6 +205,7 @@ class Regridding(Maps):
         self.ra_lowres = ra_lowres
         self.dec_lowres = dec_lowres
         self.kernel = kernel
+        self.kernel_cropped = kernel_cropped
 
     def convolve_img(self) -> None:
         ''' Convolve the property maps to the lowest resolution channel.
@@ -210,21 +218,15 @@ class Regridding(Maps):
         for map in self.map_to_regrid:
             print(f'Convolving map {map}...')
             property_conv = {}
-            # emptypix_masks = {}
             for transition, property in self.dict_maps[map].items():
                 # convolution kernel
 
                 property[np.isnan(property)] = 0 # set NaNs to 0; convolution does not work with NaNs
-                # emptypix_mask = property == 0 # save for later because convolution gives the NaNs and zeroes a value, but we need to filter them out again
-
-                # convolve with kernel
-                convolved = convolve2d(property, self.kernel, mode='same')
-                # convolved[emptypix_mask] = np.nan # set the NaNs and zeroes back to NaNs
+                convolved = convolve2d(property, self.kernel_cropped, mode='same') # convolve with cropped kernel
                 property_conv[transition] = convolved
             convolved_maps[map] = property_conv
     
         self.convolved_maps = convolved_maps
-        # self.emptypix_masks = emptypix_masks
 
     def regrid(self) -> dict:
         ''' Regrid the convolved property map to the lowest resolution channel '''
@@ -283,14 +285,23 @@ class Regridding(Maps):
 
         return fig, ax
 
+    @staticmethod
+    def convert_coords(coordinates:str) -> tuple[float, float]:
+        ''' Convert string coordinates of form xxhyymzzs aadbbmccs to degree coordinates '''
+
+        from astropy.coordinates import SkyCoord
+        coordinates = SkyCoord(coordinates, frame='fk5')
+        ra = coordinates.ra.deg
+        dec = coordinates.dec.deg
+            
+        return ra, dec
+
     def plot_source_coords(self, ax:plt.Axes, **kwargs) -> plt.Axes:
         ''' Plot the source position on the regridded map '''
 
         from astropy.coordinates import SkyCoord
         for position, coordinates in zip(['on source', 'off source'], ['5h46m03.631s -0d14m49.521s', '5h46m03.707s -0d14m48.354s']):
-            coordinates = SkyCoord(coordinates, frame='fk5')
-            ra = coordinates.ra.deg
-            dec = coordinates.dec.deg
+            ra, dec = Regridding.convert_coords(coordinates)
             ax.scatter(ra, dec, label=position, **kwargs)
 
         return ax
