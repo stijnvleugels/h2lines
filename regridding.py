@@ -91,7 +91,7 @@ class Maps:
             for ypixel in range(intensity_map_shape[1]):
 
                 # plots = True if xpixel % 5 == 0 and ypixel % 5 == 0 else False
-                plots = False
+                plots = True
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -122,7 +122,7 @@ class Maps:
         return fit_Ts, fit_Ns
     
     def looptransitions_maps(self) -> tuple:
-        ''' Get the line intensity map for each transition '''
+        ''' Get maps for each transition; returns dict of maps for each of linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates (dict w/ the transitions as keys)'''
 
         linefluxes = {}
         linefluxes_unc = {}
@@ -329,10 +329,11 @@ class Regridding(Maps):
     def get_T_N_map(self, linecenters:dict, lines_minimum:int=3) -> tuple[ndarray, ndarray]:
         ''' Create temperature and column density map by fitting a rotation diagram for each pixel, selecting 'relevant pixels' (if called for the first time).
             `linecenters`: dict of transitions to use for the rotation diagram and their linecenters
-            `lines_minimum`: minimum number of lines required to fit a rotationdiagram - else, return 0. '''
+            `lines_minimum`: minimum number of lines required to fit a rotationdiagram - else, return 0. 
+        '''
         
         # we need to filter pixels that are background, but became non-zero after smoothing - these will lead to bad rotation diagram fits as there is no real data there.
-        if not hasattr(self, 'called_get_T_N_map'): # only do this on first call
+        if not hasattr(self, 'called_get_T_N_map'): # only perform filtering on first call
             self.called_get_T_N_map = True
             linefluxes_dict, linefluxes_unc_dict = Regridding.get_relevant_pixels(self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc'])
         else:
@@ -342,8 +343,10 @@ class Regridding(Maps):
     def plot_kernel(self, ax:plt.Axes, **kwargs) -> plt.Axes:
         ''' Plot the kernel used for regridding '''
 
-        contour = ax.contour(self.ra_lowres, self.dec_lowres, self.kernel, **kwargs)
-        ax.clabel(contour, inline=True, fontsize=10)
+        max_kernel = np.max(self.kernel)
+        levels = [max_kernel/4, max_kernel/2] # contour at half the maximum and 1/4th the maximum
+        contour = ax.contour(self.ra_lowres, self.dec_lowres, self.kernel, levels=levels, **kwargs)
+        # ax.clabel(contour, inline=True, fontsize=10)
         contour.collections[0].set_label('kernel')
 
         handles, labels = ax.get_legend_handles_labels()

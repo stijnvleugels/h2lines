@@ -210,9 +210,11 @@ class DataHandling:
                                             p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,100]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
 
-            if fitstd[0]/fitparameters[0]+fitstd[2]/fitparameters[2] > 0.6 or fitstd[1] > 30: # reject the fit if relative uncertainties on average larger than 0.3, or if uncertainty on mean is larger than 30 km/s
+            # if fitstd[0]/fitparameters[0]+fitstd[2]/fitparameters[2] > 0.6 or fitstd[1] > 30: # reject the fit if relative uncertainties on average larger than 0.3, or if uncertainty on mean is larger than 30 km/s
+            # peak of the gaussian must be at least 3 sigma higher than the uncertainty
+            if fitparameters[0] < 3*uncertainty:
                 if not self.mute:
-                    print(f'Fit for {self.transition} rejected because of large uncertainties. {fitparameters} {fitstd}')
+                    print(f'Fit for {self.transition} rejected because S/N of detection is smaller than 3. {fitparameters[0]} {3*uncertainty}')
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
