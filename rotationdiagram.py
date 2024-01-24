@@ -113,7 +113,7 @@ class RotationDiagram:
         return N, N_unc
     
     @CatchFileNotFoundError
-    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict) -> tuple[np.ndarray, np.ndarray, float, float]:
+    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str) -> tuple[np.ndarray, np.ndarray, float, float]:
         ''' Fit a Boltzmann distribution to the rotation diagram.
             `centers`: the transition names and linecenters (in micron)
             `integrated_fluxes`:  the transition names and integrated fluxes (any unit)
@@ -176,7 +176,7 @@ class RotationDiagram:
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
             ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
             ax.legend()
-            fig.savefig(f"{self.exdir}/figures/rotationdiagram/rotationdiagram{self.position}.png")
+            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
             # plt.show()
             plt.clf()
 

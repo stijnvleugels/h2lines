@@ -39,6 +39,7 @@ class DataHandling:
     mute: bool = False                                                             # if True, no print statements (on fit rejection/acception)
     muteplots: bool = True                                                         # if True, no plots made and are saved
     uncertaintywindow_width: int = 1000                                            # width of the region to find the uncertainty in the spectrum, km/s
+    source: str = None                                                             # name of the source
 
         
     def read_data(self) -> tuple[np.ndarray, np.ndarray]:
@@ -230,18 +231,19 @@ class DataHandling:
         fit_flux = self.Gauss(fit_v, *fitparameters)
         uncertainty_gauss = self.get_gauss_uncertainty(fit_v, fit_flux, *fitparameters, *fitstd) # this is the uncertainty on each channel of the gaussian
 
-        if not self.muteplots:
-            fig, ax = plt.subplots()
-            ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
-            ax.step(line_v,line_reg_flux, label='data', where='mid')
-            ax.plot(fit_v, fit_flux, '-', label='fit')
-            ax.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
-            ax.set_xlabel('Velocity (km/s)')
-            ax.set_ylabel('Flux (mJy)')
-            ax.legend()
-            plt.savefig(f"{self.exdir}/figures/fit/{self.position}/{self.transition}.png")
-            # plt.savefig(f"{self.exdir}/figures/fit/all_pixels/{self.transition}/{self.position}.png")
-            plt.clf()
+        # if not self.muteplots:
+        fig, ax = plt.subplots()
+        ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
+        ax.step(line_v,line_reg_flux, label='data', where='mid')
+        ax.plot(fit_v, fit_flux, '-', label='fit')
+        ax.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
+        ax.set_xlabel('Velocity (km/s)')
+        ax.set_ylabel('Flux (mJy)')
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
+        # plt.savefig(f"{self.exdir}/figures/fit/all_pixels/{self.transition}/{self.position}.png")
+        plt.clf()
  
         blueshift = fitparameters[1] # km/s
         sigma = fitparameters[2] # km/s

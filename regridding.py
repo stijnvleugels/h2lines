@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from scipy.signal import convolve2d
 import rotationdiagram as rd
 import astropy.units as u
+import os
 
 # np.bool = np.bool_ # fix for plotly express 
 
@@ -38,7 +39,7 @@ class Maps:
         ra, dec = world_coords[0], world_coords[1]
         return ra, dec
 
-    def get_linemap(self, transition:str, linecenter:float) -> tuple:
+    def get_linemap(self, transition:str, linecenter:float, source:str) -> tuple:
         ''' Get a map for a given linecenter (transition) - returning linefluxes, linefluxes_unc, blueshifts '''
 
         wav, spec, he = self.get_channel_data(linecenter)
@@ -46,7 +47,7 @@ class Maps:
         coordinates = {'ra': ra, 'dec': dec}
 
         datahandler_hh26_miri_perline = dh1d.DataHandling(centers={transition:linecenter},
-                                                          position=None, mute=True)
+                                                          position=None, mute=True, source=source)
         
         # TODO:
         #   - this is more efficiently done with xarray because it lets me save the data in one array with labels
@@ -78,7 +79,7 @@ class Maps:
         blueshifts[blueshifts == 0] = np.NaN # set 0 values to NaNs
         return linefluxes, linefluxes_unc, blueshifts, sigma, coordinates
     
-    def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, lines_minimum:int=3) -> tuple[np.ndarray, np.ndarray]:
+    def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3) -> tuple[np.ndarray, np.ndarray]:
         ''' Create temperature and column density map given dict of transitions to use and their lineflux (and uncertainty) maps.
             lines_minimum sets the minimum number of lines required to fit a rotationdiagram - else, return 0. '''
 
@@ -90,8 +91,7 @@ class Maps:
         for xpixel in range(intensity_map_shape[0]):
             for ypixel in range(intensity_map_shape[1]):
 
-                # plots = True if xpixel % 5 == 0 and ypixel % 5 == 0 else False
-                plots = True
+                plots = False
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -113,7 +113,8 @@ class Maps:
 
                 fitparameters, fitstd, N_total, N_total_unc = pixel.fit_rotationdiagram(centers_dict, 
                                                                                         intensity_dict, 
-                                                                                        intensity_unc_dict
+                                                                                        intensity_unc_dict,
+                                                                                        savestr=savestr
                                                                                         )
 
                 fit_Ts[xpixel, ypixel] = fitparameters[1]
@@ -121,7 +122,7 @@ class Maps:
 
         return fit_Ts, fit_Ns
     
-    def looptransitions_maps(self) -> tuple:
+    def looptransitions_maps(self, source:str) -> tuple:
         ''' Get maps for each transition; returns dict of maps for each of linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates (dict w/ the transitions as keys)'''
 
         linefluxes = {}
@@ -132,7 +133,7 @@ class Maps:
 
         print('Calculating line intensity maps...')
         for transition, linecenter in tqdm(self.linecenters.items()):
-            linefluxes[transition], linefluxes_unc[transition], blueshifts[transition], sigmas[transition], coordinates[transition] = self.get_linemap(transition, linecenter)
+            linefluxes[transition], linefluxes_unc[transition], blueshifts[transition], sigmas[transition], coordinates[transition] = self.get_linemap(transition, linecenter, source)
 
         return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     
@@ -174,12 +175,18 @@ class Maps:
 # subclass to regrid maps
 class Regridding(Maps):
 
-    def __init__(self, filenames, linecenters:dict, 
+    def __init__(self, 
+                 filenames, 
+                 linecenters:dict, 
                  kernel_method:str='sumfluxes', 
                  kernel_width:int=10,
                  intp_method:str='linear',
-                 map_to_regrid:list=['linefluxes','linefluxes_unc']) -> None:
-        ''' Kernel method: determines how kernel is found, currently only 'sumfluxes' is implemented.
+                 map_to_regrid:list=['linefluxes','linefluxes_unc'],
+                 lines_for_regrid:dict=None,
+                 source:str=None
+        ) -> None:
+        ''' linecenters: dict of transitions to use for the rotation diagram and their linecenters
+            Kernel method: determines how kernel is found, currently only 'sumfluxes' is implemented.
             Kernel width: the half width of the kernel in pixels.
             Intp_method is the interpolation method for regridding, e.g. 'linear', 'nearest', 'cubic'.
             Map_to_regrid is a list of maps to regrid, e.g. ['linefluxes', 'linefluxes_unc'].
@@ -191,6 +198,7 @@ class Regridding(Maps):
         self.kernel_width = kernel_width
         self.intp_method = intp_method # interpolation method for regridding
         self.map_to_regrid = map_to_regrid
+        self.source = source
 
         self.figuredir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/regridding/'
         
@@ -199,14 +207,41 @@ class Regridding(Maps):
         ''' Produce the line intensity (and uncertainty) maps, blueshift maps and sigma maps.
             This is a slow process so we save the maps as attributes of the class 
         '''
+        print('Producing maps...')
         
-        linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates = super().looptransitions_maps()
+        linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates = super().looptransitions_maps(self.source)
         # store the maps in a dictionary
         self.dict_maps = { 'linefluxes': linefluxes, 
                            'linefluxes_unc': linefluxes_unc, 
                            'blueshifts': blueshifts, 
                            'sigmas': sigmas,
                            'coordinates': coordinates}
+        
+    def load_maps(self, source:str, maps:list[str]) -> None:
+        ''' Load the maps from a .npz file, store as attributes of the class. This prevents having to recalculate the maps every time with produce_maps().
+            `source`: the source name
+            `maps`: a list of maps to load, e.g. ['linefluxes', 'linefluxes_unc']
+        '''
+        print('Loading maps...')
+        self.dict_maps = { map_name: {} for map_name in maps }
+        self.dict_maps['coordinates'] = {}
+
+        for property in maps:
+            filename = os.getcwd()+f'/stored_maps/{source}_{property}.npz'
+            if not os.path.isfile(filename):
+                raise FileNotFoundError(f'No stored maps with property {property} found for {source}. Run produce_maps() first, or check the spelling of the property.')
+            property_npz = np.load(filename, allow_pickle=True)
+            for transition, map in property_npz.items():
+                if transition not in self.linecenters.keys():
+                    continue # skip transitions that are not in the specified list
+                self.dict_maps[property][transition] = map
+
+        # load coordinates
+        coords_npz = np.load(os.getcwd()+f'/stored_maps/{source}_coordinates.npz', allow_pickle=True)
+        for transition, map in coords_npz.items():
+            if transition not in self.linecenters.keys():
+                continue
+            self.dict_maps['coordinates'][transition] = map
         
     def get_kernel(self, transition:str) -> np.ndarray:
         ''' Get the kernel for regridding - there are two options:
@@ -240,8 +275,9 @@ class Regridding(Maps):
         
         # save reference grid with lowest resolution but still a line detection
         # loop assumes we decrease in resolution with each step (i.e. linecenter wavelengths are ordered)
-        for transition, lineflux in self.dict_maps['linefluxes'].items():
+        for transition in self.linecenters.keys():
             header = self.wav_spec_he[transition][2]
+            lineflux = self.dict_maps['linefluxes'][transition]
             
             if np.sum(lineflux == 0)/lineflux.size > 0.95: # line is not (well) detected in this channel
                 continue
@@ -256,6 +292,7 @@ class Regridding(Maps):
             if prev_res > header['CDELT2']:
                 raise ValueError('The headers (and therefore the linecenters dict) are not ordered in decreasing resolution.')
             prev_res = header['CDELT2']
+        print(f'Lowest resolution channel found with resolution {header["CDELT2"]*3600} arcsec/pixel. {transition} was used as reference channel.')
 
         self.ra_lowres = ra_lowres
         self.dec_lowres = dec_lowres
@@ -271,7 +308,6 @@ class Regridding(Maps):
 
         convolved_maps = {}
         for map in self.map_to_regrid:
-            print(f'Convolving map {map}...')
             property_conv = {}
             for transition, property in self.dict_maps[map].items():
                 # convolution kernel
@@ -290,10 +326,10 @@ class Regridding(Maps):
             raise ValueError('No convolved maps found. Run convolve_img() first.')
         
         all_regridded_maps = {}
+        print(f'Regridding convolved maps...')
         for mapname, convolved_map in self.convolved_maps.items():
             regridded_dict = {}
             
-            print(f'Regridding convolved {mapname} map...')
             for transition, property_conv in convolved_map.items():
                 # get coordinates of original map
                 _, _, he = self.wav_spec_he[transition]
@@ -326,9 +362,10 @@ class Regridding(Maps):
 
         return linefluxes_dict, linefluxes_unc_dict
     
-    def get_T_N_map(self, linecenters:dict, lines_minimum:int=3) -> tuple[ndarray, ndarray]:
+    def get_T_N_map(self, linecenters:dict,  savestr:str, lines_minimum:int=3) -> tuple[ndarray, ndarray]:
         ''' Create temperature and column density map by fitting a rotation diagram for each pixel, selecting 'relevant pixels' (if called for the first time).
             `linecenters`: dict of transitions to use for the rotation diagram and their linecenters
+            `savestr`: string for savefig
             `lines_minimum`: minimum number of lines required to fit a rotationdiagram - else, return 0. 
         '''
         
@@ -338,7 +375,7 @@ class Regridding(Maps):
             linefluxes_dict, linefluxes_unc_dict = Regridding.get_relevant_pixels(self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc'])
         else:
             linefluxes_dict, linefluxes_unc_dict = self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc']
-        return super().get_T_N_map(linefluxes_dict, linefluxes_unc_dict, linecenters, lines_minimum)
+        return super().get_T_N_map(linefluxes_dict, linefluxes_unc_dict, linecenters, savestr, lines_minimum)
 
     def plot_kernel(self, ax:plt.Axes, **kwargs) -> plt.Axes:
         ''' Plot the kernel used for regridding '''
@@ -383,7 +420,7 @@ class Regridding(Maps):
         return ra, dec
 
     def plot_source_coords(self, ax:plt.Axes, **kwargs) -> plt.Axes:
-        ''' Plot the source position on the regridded map '''
+        ''' Plot the source position on the regridded map (HH26 coordinates hardcoded) '''
 
         from astropy.coordinates import SkyCoord
         for position, coordinates in zip(['on source', 'off source'], ['5h46m03.631s -0d14m49.521s', '5h46m03.707s -0d14m48.354s']):
