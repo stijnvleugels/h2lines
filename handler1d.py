@@ -20,9 +20,8 @@ class DataHandling:
     specfilename: str = None                                                        # file with spectrum; if not specified, need wvl/flux supplied
     extinctionfile: str = 'C:/Users/stijn/Documents/jaar 2/MRP_data/extinction.dat' # file with extinction coefficients; McClure 2009
     regionwidth: int = 5000                                                        # the region around the line to consider for continuum
-    fitlinewidth: int = 300                                                        # the width around the line to consider for fitting   
-    A_k: float = 3.2                                                               # extinction in K-band for this particular source; Antoniucci et al. 2007                   
-    centers: dict = field(default_factory= lambda: {                               # dict is mutable, so use lambda to create a new dict
+    fitlinewidth: int = 300                                                        # the width around the line to consider for fitting                    
+    centers: dict = field(default_factory = lambda: {                              # dict is mutable, so use lambda to create a new dict
                      '(0,0) S(8)':5.05303,'(0,0) S(7)':5.51116,
                      '(0,0) S(6)':6.10856,'(0,0) S(5)':6.90952,
                      '(0,0) S(4)':8.02505,'(0,0) S(3)':9.66491,
@@ -40,6 +39,14 @@ class DataHandling:
     muteplots: bool = True                                                         # if True, no plots made and are saved
     uncertaintywindow_width: int = 1000                                            # width of the region to find the uncertainty in the spectrum, km/s
     source: str = None                                                             # name of the source
+    A_ks: dict = field(default_factory = lambda: {'HH26':4.256, 
+                                                  'CED':4.256, 
+                                                  'IRAS':4.256, 
+                                                  'HH48':0.336}  )                 # extinction in K-band for each source; Antoniucci et al. 2008 / Davis et al. 2011 for HH26, Sturm et al. for HH48
+    sigma_A_ks: dict = field(default_factory = lambda: {'HH26':0.672, 
+                                                        'CED':0.672, 
+                                                        'IRAS':0.672, 
+                                                        'HH48':0.03}  )            # uncertainty on extinction in K-band for each source; see the same refs
 
         
     def read_data(self) -> tuple[np.ndarray, np.ndarray]:
@@ -50,14 +57,14 @@ class DataHandling:
         flux[flux==0] = np.NaN  # set 0 values to NaN
         return wavelengths,flux
     
-    def correct_extinction(self, wavelengths:np.ndarray, flux:np.ndarray, window_length=300) -> np.ndarray:
+    def correct_extinction(self, wavelengths:np.ndarray, flux:np.ndarray, window_length=300) -> tuple[np.ndarray, np.ndarray]:
         ''' Correct for extinction using the extinction curve from McClure 2009.
             Uses the A_k attribute as extinction in K-band for this particular source.
             `window_length` is the length of the window for the Savitzky-Golay filter.
-            Returns the extinction corrected flux. 
+            Returns the extinction corrected flux and its uncertainty due to extinction uncertainty.
         '''
         
-        A_k = self.A_k
+        A_k = self.A_ks[self.source] ; sigma_A_k = self.sigma_A_ks[self.source] # extinction in K-band and its uncertainty for this source
         extinction_data = np.genfromtxt(self.extinctionfile,names=['wavelength','Al/AK','Al/AK2'])
 
         # convert A_lambda / A_K to A_lambda; extinction curve depends on A_k
@@ -71,13 +78,19 @@ class DataHandling:
         # interpolate to wavelength grid of flux and smooth
         try:
             A_l_intp = interp1d(extinction_data['wavelength'], A_l)(wavelengths)
-        except ValueError: # implemented this for whole cube implementation, want this gone....
+        except ValueError: 
             raise ValueError('Wavelengths out of range of extinction curve.')
         
+        # smoothed extinction curve; it has some spikes
         A_l_intp_smooth = savgol_filter(A_l_intp, window_length=window_length, polyorder=3)
-        flux_ext = flux*10**(A_l_intp_smooth/2.5)
 
-        return flux_ext
+        # extinction corrected flux and its uncertainty due to extinction uncertainty
+        sigma_A_l = A_l_intp_smooth / A_k * sigma_A_k  
+        flux_ext = flux*10**(A_l_intp_smooth/2.5)
+        flux_ext_unc = flux_ext * np.log(10) / 2.5 * sigma_A_l  
+
+        return flux_ext, flux_ext_unc
+    
     
     #############################################
     ## Windowing and spectral axis conversions ##
@@ -104,16 +117,6 @@ class DataHandling:
                         else (velocities < center+window_width) & (velocities > center-window_width)
         return velocities[window], flux[window], window
 
-    @CatchFileNotFoundError
-    def PlotLine(self, v, flux):
-        ''' Visually inspect if the line is there '''
-        plt.title(self.transition)
-        plt.plot(v,flux)
-        plt.xlabel('Velocity (km/s)')
-        plt.ylabel('Flux (mJy)')
-        plt.axvline(0,color='k',alpha=0.7)
-        plt.savefig(f"{self.exdir}/figures/original/{self.position}/{self.transition}.png")
-        plt.clf()
 
     #############################################
     ## Continuum subtraction and line fitting  ##
@@ -231,7 +234,7 @@ class DataHandling:
         fit_flux = self.Gauss(fit_v, *fitparameters)
         uncertainty_gauss = self.get_gauss_uncertainty(fit_v, fit_flux, *fitparameters, *fitstd) # this is the uncertainty on each channel of the gaussian
 
-        # if not self.muteplots:
+        '''        # if not self.muteplots:
         fig, ax = plt.subplots()
         ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
         ax.step(line_v,line_reg_flux, label='data', where='mid')
@@ -241,9 +244,9 @@ class DataHandling:
         ax.set_ylabel('Flux (mJy)')
         ax.legend()
         plt.tight_layout()
-        plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
-        # plt.savefig(f"{self.exdir}/figures/fit/all_pixels/{self.transition}/{self.position}.png")
-        plt.clf()
+        # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
+        plt.show()
+        plt.clf()'''
  
         blueshift = fitparameters[1] # km/s
         sigma = fitparameters[2] # km/s
@@ -260,7 +263,7 @@ class DataHandling:
         
         # convert to Spectrum1D object (which needs NDUncertainty object for uncertainties)
         uncertainty_flux_obj = StdDevUncertainty(uncertainty_flux) #if np.sum(~np.isnan(uncertainty_flux)) >0 else None # if uncertainty is all NaN, set to None
-        spectrum_obj = Spectrum1D(flux=flux, spectral_axis=wavelengths, uncertainty = uncertainty_flux_obj)
+        spectrum_obj = Spectrum1D(flux=flux, spectral_axis=wavelengths, uncertainty=uncertainty_flux_obj)
         int_flux = line_flux(spectrum_obj)
 
         return int_flux, int_flux.uncertainty
@@ -363,8 +366,10 @@ class DataHandling:
         elif wavelengths is None or flux is None:
             raise ValueError('If no specfilename is given, wavelengths and flux must be specified')
         
-        if self.A_k is not None:
-            flux = self.correct_extinction(wavelengths, flux) # correct for extinction
+        if self.A_ks[self.source] is not None:
+            flux, extinction_unc = self.correct_extinction(wavelengths, flux) # correct for extinction
+        else:
+            raise ValueError('No extinction value given for this source')
 
         for transition in self.centers.keys():
             self.transition = transition # to pass to other functions
@@ -376,14 +381,10 @@ class DataHandling:
             ### Continuum subtraction and uncertainty ###
             #############################################
         
-            # select a region of the spectrum, and convert to velocities around the center of the line
-            velocities = DataHandling.convert_to_velocity(wavelengths, self.centers[transition]) # velocity conversion helps select the line region
+            # convert to velocities around the center of the line and select a region of the spectrum for continuum fitting
+            velocities = DataHandling.convert_to_velocity(wavelengths, self.centers[transition]) 
             domain = np.abs(velocities) < self.regionwidth 
-            region_v = velocities[domain] ; region_flux = flux[domain]
-
-            # plot the line and its region; visually inspect if the line is there
-            if not self.muteplots:
-                self.PlotLine(region_v,region_flux)
+            region_v = velocities[domain] ; region_flux = flux[domain] ; region_extinction_unc = extinction_unc[domain]
             
             # continuum subtract
             continuumflux = self.get_continuum_fit(region_v, region_flux)
@@ -399,24 +400,17 @@ class DataHandling:
                 uncertainty_flux = self.get_uncertainty_easy(region_v, region_flux) # this is unique per line (SNR changes with wavelength)
             else:
                 raise ValueError('uncertainty_method must be `easy`')
-
-            if not self.muteplots:
-                plt.title(f"Continuum subtracted {transition}")
-                plt.plot(region_v, region_flux)
-                plt.errorbar(region_v, region_flux, yerr=uncertainty_flux, color='k', alpha=0.5)
-                plt.xlabel('Velocity (km/s)')
-                plt.ylabel('Flux (mJy)')
-                plt.savefig(f"{self.exdir}/figures/continuumsubtracted/{self.position}/{transition}.png")
-                plt.clf()
-                #plt.show()
             
             ########################################
             ### Gaussian fit and integrated flux ###
             ########################################
 
-            # select the line
+            # select the line region
             line_v, line_reg_flux = DataHandling.window_region(region_v, region_flux,
                                                 window_width=self.fitlinewidth, exclude=False)[:-1]
+            line_v, line_reg_extinction_unc = DataHandling.window_region(region_v, region_extinction_unc,
+                                                window_width=self.fitlinewidth, exclude=False)[:-1]
+            
             
             if np.sum(np.isnan(region_flux)) > 0.2*len(region_flux): # if more than 20% of the region is NaN, move to next element in loop
                 del self.centers_valid[transition]
@@ -424,7 +418,9 @@ class DataHandling:
                 continue
             
             fit_v, fit_flux, uncertainty_gauss, blueshift, sigma = self.perform_linefit(line_v, line_reg_flux, uncertainty_flux)
-            line_lambda, line_lambdaflux, line_lambdaflux_unc = self.convert_flux_units(fit_v, fit_flux, uncertainty_gauss, transition)
+            line_reg_extinction_unc_intp = interp1d(line_v, line_reg_extinction_unc, fill_value='extrapolate')(fit_v)
+            uncertainty_flux = np.sqrt(uncertainty_gauss**2 + line_reg_extinction_unc_intp**2) # combine uncertainties 
+            line_lambda, line_lambdaflux, line_lambdaflux_unc = self.convert_flux_units(fit_v, fit_flux, uncertainty_flux, transition)
             integrated_flux, integrated_flux_unc = self.get_integrated_flux(line_lambda, line_lambdaflux, uncertainty_flux=line_lambdaflux_unc)
 
             # store all parameters in their respective dictionaries

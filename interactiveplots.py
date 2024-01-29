@@ -259,15 +259,15 @@ class InteractiveHeatmap:
         
         return app
     
-    def run(self) -> None:
-        ''' Run the app.  '''
+    def run(self, **kwargs) -> None:
+        ''' Run the app. Kwargs are passed to app.run() '''
 
         app = self.make_app()
         app = self.dropdown_source_callback(app)
         app = self.dropdown_property_callback(app)
         app = self.dropdown_maps_callback(app)
         app = self.hover_callback(app)
-        app.run(debug=True)
+        app.run(**kwargs)
 
 
     

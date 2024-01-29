@@ -55,7 +55,7 @@ class Maps:
         linefluxes = np.zeros_like(spec[0,:,:])
         linefluxes_unc = np.zeros_like(spec[0,:,:])
         blueshifts = np.zeros_like(spec[0,:,:])
-        sigma = np.zeros_like(spec[0,:,:])
+        sigmas = np.zeros_like(spec[0,:,:])
 
         for xpixel in range(spec.shape[1]):
                 for ypixel in range(spec.shape[2]):
@@ -74,10 +74,10 @@ class Maps:
                         linefluxes[xpixel, ypixel] = int_fluxes[transition].value
                         linefluxes_unc[xpixel, ypixel] = int_flux_unc[transition].value
                         blueshifts[xpixel, ypixel] = blueshift[transition]
-                        sigma[xpixel, ypixel] = sigma[transition]
+                        sigmas[xpixel, ypixel] = sigma[transition]
 
         blueshifts[blueshifts == 0] = np.NaN # set 0 values to NaNs
-        return linefluxes, linefluxes_unc, blueshifts, sigma, coordinates
+        return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     
     def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3) -> tuple[np.ndarray, np.ndarray]:
         ''' Create temperature and column density map given dict of transitions to use and their lineflux (and uncertainty) maps.
@@ -182,7 +182,6 @@ class Regridding(Maps):
                  kernel_width:int=10,
                  intp_method:str='linear',
                  map_to_regrid:list=['linefluxes','linefluxes_unc'],
-                 lines_for_regrid:dict=None,
                  source:str=None
         ) -> None:
         ''' linecenters: dict of transitions to use for the rotation diagram and their linecenters
