@@ -194,12 +194,16 @@ class InteractiveHeatmap:
             # a solution maybe is to set the coordinates and then look for the pixel in the hover_callback using argmin of the difference but that's also inefficient
             axis_stepsize = 5
             # the 'ra' and 'dec' in coords are the full grids, so we only need one axis to label in one direction (the other is the same for all pixels)
-            ra = self.maps[source_id]['coordinates'][map_type].item()['ra'][0,:][::axis_stepsize] # access using .item() because npzfile stores the dict as a numpy array
-            dec = self.maps[source_id]['coordinates'][map_type].item()['dec'][:,0][::axis_stepsize]
+            dec = self.maps[source_id]['coordinates'][map_type].item()['dec']
+            dec_steps = dec[:,0][::axis_stepsize]
+            ra = self.maps[source_id]['coordinates'][map_type].item()['ra'] # access using .item() because npzfile stores the dict as a numpy array
+            ra_physical = ra * np.cos(dec/180*np.pi) # convert to physical size
+            ra_steps = ra_physical[0,:][::axis_stepsize]
+
 
             # convert to arcsec, and subtract the minimum so that the numbers are just relative
-            fig.update_xaxes(tickvals=np.arange(1,zdata.shape[1]+1,axis_stepsize), ticktext=np.round((ra-np.min(ra))*3600,2), tickmode='array', tickangle=45, title='RA offset (arcsec)')
-            fig.update_yaxes(tickvals=np.arange(1,zdata.shape[0]+1,axis_stepsize), ticktext=np.round((dec-np.min(dec))*3600,2), tickmode='array', tickangle=45, title='Dec offset (arcsec)')
+            fig.update_xaxes(tickvals=np.arange(1,zdata.shape[1]+1,axis_stepsize), ticktext=np.round((ra_steps-np.min(ra_steps))*3600,2), tickmode='array', tickangle=45, title='RA offset (arcsec)')
+            fig.update_yaxes(tickvals=np.arange(1,zdata.shape[0]+1,axis_stepsize), ticktext=np.round((dec_steps-np.min(dec_steps))*3600,2), tickmode='array', tickangle=45, title='Dec offset (arcsec)')
 
             return fig
         

@@ -91,7 +91,7 @@ class Maps:
         for xpixel in range(intensity_map_shape[0]):
             for ypixel in range(intensity_map_shape[1]):
 
-                plots = False
+                plots = True
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -418,7 +418,8 @@ class Regridding(Maps):
             
         return ra, dec
 
-    def plot_source_coords(self, ax:plt.Axes, **kwargs) -> plt.Axes:
+    @staticmethod
+    def plot_source_coords(ax:plt.Axes, **kwargs) -> plt.Axes:
         ''' Plot the source position on the regridded map (HH26 coordinates hardcoded) '''
 
         from astropy.coordinates import SkyCoord

@@ -7,7 +7,7 @@ from specutils import Spectrum1D
 from specutils.fitting import fit_generic_continuum
 from specutils.analysis import line_flux
 from scipy.optimize import curve_fit
-from scipy.interpolate import interp1d
+from scipy.interpolate import interp1d, make_interp_spline
 from scipy.signal import savgol_filter
 from dataclasses import dataclass, field
 from astropy.nddata import StdDevUncertainty
@@ -37,7 +37,7 @@ class DataHandling:
     position: str = 'unspecified'                                                  # position of the source
     mute: bool = False                                                             # if True, no print statements (on fit rejection/acception)
     muteplots: bool = True                                                         # if True, no plots made and are saved
-    uncertaintywindow_width: int = 1000                                            # width of the region to find the uncertainty in the spectrum, km/s
+    uncertaintywindow_width: int = 1150                                            # width of the region to find the uncertainty in the spectrum, km/s
     source: str = None                                                             # name of the source
     A_ks: dict = field(default_factory = lambda: {'HH26':4.256, 
                                                   'CED':4.256, 
@@ -47,6 +47,15 @@ class DataHandling:
                                                         'CED':0.672, 
                                                         'IRAS':0.672, 
                                                         'HH48':0.03}  )            # uncertainty on extinction in K-band for each source; see the same refs
+    knots_v: dict = field(default_factory = lambda: {'(0,0) S(8)':[-1100, -600, -250, 500, 900],
+                                                     '(0,0) S(7)':[-800, -300, 500, 750],
+                                                     '(0,0) S(6)':[-800, -450, 500, 700, 1000],
+                                                     '(0,0) S(5)':[-800, -500, -300, 200, 550, 800, 1000],
+                                                     '(0,0) S(4)':[-800, -500, -300, 200, 450, 800],
+                                                     '(0,0) S(3)':[-1000, -800, -500, -300, 300, 500, 800, 1000],
+                                                     '(0,0) S(2)':[-1000, -800, -500, -250, 250, 500, 800, 1000],
+                                                     '(0,0) S(1)':[-1050, -600, -200, 400, 700, 1100],
+                                                     '(0,0) S(0)':[-1000, -600, -400, -200, 350, 800, 1000]} ) # knots for the continuum spline fit
 
         
     def read_data(self) -> tuple[np.ndarray, np.ndarray]:
@@ -195,37 +204,34 @@ class DataHandling:
         return continuumflux.value
     
     @CatchFileNotFoundError
-    def perform_linefit(self, line_v:np.ndarray, line_reg_flux:np.ndarray, uncertainty:float) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
+    def perform_linefit(self, line_v:np.ndarray, line_reg_flux:np.ndarray, uncertainty) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
         ''' Perform a Gaussian fit to the line; return the fitted Gaussian and its uncertainty.
             `line_v`: velocities of the line region
             `line_reg_flux`: fluxes of the line region
-            `uncertainty`: uncertainty on the fluxes of the line region, assumed to be the same for all channels so is a single value
+            `uncertainty`: uncertainty on the fluxes of the line region, if it's a float, it's the same for all channels
             Returns: `fit_v` (velocities of the fitted Gaussian, input units)
                      `fit_flux` (fluxes of the fitted Gaussian, input units)
                      `uncertainty_gauss` (uncertainty on the fluxes of the fitted Gaussian)
                      `blueshift` (blueshift of the line; km/s)
                      `sigma` (sigma of the gaussian; km/s)
         '''
-        num_interpolated_points = 500 # number of points to interpolate the fit to
+        num_interpolated_points = 100 # number of points to interpolate the fit to
+        if type(uncertainty) == float: # if uncertainty is a single value, make it an array
+            uncertainty = np.ones(len(line_v)) * uncertainty
 
-        try: # if fit fails, a RuntimeError will be raised; in that case, set all fit parameters to 0
+        try: 
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
-            fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty*np.ones(line_reg_flux.shape),
-                                            p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,100]), absolute_sigma=True) 
+            fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty,
+                                            p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,70]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
 
-            # if fitstd[0]/fitparameters[0]+fitstd[2]/fitparameters[2] > 0.6 or fitstd[1] > 30: # reject the fit if relative uncertainties on average larger than 0.3, or if uncertainty on mean is larger than 30 km/s
-            # peak of the gaussian must be at least 3 sigma higher than the uncertainty
-            if fitparameters[0] < 3*uncertainty:
-                if not self.mute:
-                    print(f'Fit for {self.transition} rejected because S/N of detection is smaller than 3. {fitparameters[0]} {3*uncertainty}')
+            # peak of the gaussian must be at least 3 sigma higher than the uncertainty around the center of the line or sigma not too close to the bound
+            if fitparameters[0] < 5*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1: 
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
-                if not self.mute:
-                    print(f'Fit accepted for {self.transition}')
-                    print(f', '.join([str(word) + " = " + '{:.2E}'.format(param) + " +/- " + '{:.2E}'.format(std) for word,param,std in zip(['C', 'mu', 'sigma'],fitparameters,fitstd)]))
-        except RuntimeError: 
+                pass
+        except (RuntimeError, ValueError) as e: # raised if the fit does not converge
             fitparameters = (0,0,0)
             fitstd = (0,0,0)
 
@@ -234,19 +240,20 @@ class DataHandling:
         fit_flux = self.Gauss(fit_v, *fitparameters)
         uncertainty_gauss = self.get_gauss_uncertainty(fit_v, fit_flux, *fitparameters, *fitstd) # this is the uncertainty on each channel of the gaussian
 
-        '''        # if not self.muteplots:
-        fig, ax = plt.subplots()
-        ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
-        ax.step(line_v,line_reg_flux, label='data', where='mid')
-        ax.plot(fit_v, fit_flux, '-', label='fit')
-        ax.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='1$\sigma$', color='grey')
-        ax.set_xlabel('Velocity (km/s)')
-        ax.set_ylabel('Flux (mJy)')
-        ax.legend()
-        plt.tight_layout()
+        # if not self.muteplots:
+        # fig, ax = plt.subplots()
+        # ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
+        # ax.step(line_v,line_reg_flux, where='mid')
+        # ax.plot(fit_v, fit_flux, '-')
+        # ax.fill_between(fit_v, fit_flux + uncertainty_gauss, fit_flux - uncertainty_gauss, alpha=0.5, label='fit 1$\sigma$', color='grey')
+        # ax.fill_between(line_v, -uncertainty, uncertainty, alpha=0.5, label='continuum uncertainty', color='orange')
+        # ax.set_xlabel('Velocity (km/s)')
+        # ax.set_ylabel('Flux (mJy)')
+        # ax.legend()
+        # plt.tight_layout()
         # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
-        plt.show()
-        plt.clf()'''
+        # # plt.show()
+        # plt.clf()
  
         blueshift = fitparameters[1] # km/s
         sigma = fitparameters[2] # km/s
@@ -293,6 +300,43 @@ class DataHandling:
     
     def slope(self, x, a, b):
         return a*x + b
+    
+    @CatchFileNotFoundError
+    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=500, jit_std:int=1, spline_order:int=3):
+        ''' Fit a spline to the continuum:
+            - jitter around the given knots jit_num times to get a distribution of continuum anchor points.
+            - Note that the anchor points can also be between wavelength channels, as the spectrum is interpolated. 
+            - fit a spline to those anchor points to get a distribution of continuum fits
+
+        '''
+
+        flux_interpolator = interp1d(v_region, flux_region, kind='cubic') # such that we can evaluate the spline at any point
+        flux_cont_subtracted = np.zeros((jit_num, len(flux_region))) # array to store the jittered continuum fits
+        stepsize_v = np.mean(np.diff(v_region)) 
+
+        for n in range(jit_num): # jitter the knots and fit a spline to the jittered knots
+            jitter = np.random.normal(loc=0, scale=jit_std*stepsize_v, size=len(knots_v)) # jitter the knots
+            jittered_knots = np.unique( np.clip(knots_v+jitter, np.min(v_region), np.max(v_region)).astype(int) )
+            spline_jit = make_interp_spline(jittered_knots, flux_interpolator(jittered_knots), k=spline_order)
+
+            contfit_jit = spline_jit(v_region) # evaluate the spline at the original wavelengths to subtract it
+            flux_cont_subtracted[n,:] = flux_region - contfit_jit
+
+        # get continuum fit and its uncertainty (with np.std, despite the fact that the distribution is not Gaussian)
+        spline = make_interp_spline(knots_v, flux_interpolator(knots_v), k=spline_order)
+        contfit = spline(v_region)
+        contfit_err = np.std(flux_cont_subtracted, axis=0)
+
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
+        ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.01, zorder=1)
+        ax.fill_between(v_region, -contfit_err, +contfit_err, alpha=0.5)
+        ax.legend()
+        ax.set_xlabel('velocity (km/s)')
+        plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
+        plt.show()
+
+        return contfit, contfit_err
 
     @CatchFileNotFoundError
     def get_uncertainty_bycontinuum(self, wavelengths:np.ndarray, flux:np.ndarray, continuum_bounds_line:tuple[float,float]) -> float:
@@ -310,13 +354,6 @@ class DataHandling:
         flux_region -= self.slope(wvl_region, *popt)
 
         flux_uncertainty = np.std(flux_region)
-
-        if not self.muteplots:
-            plt.title(f'Region selected for np.std; std is {flux_uncertainty/np.max(flux):.1f} of max')
-            plt.step(wvl_region, flux_region,where='mid')
-            plt.savefig(f'{self.exdir}/figures/std/{self.position}/continuum_{self.transition}.png')
-            #plt.show()
-            plt.clf()
 
         return flux_uncertainty
     
@@ -377,38 +414,22 @@ class DataHandling:
             if self.centers[transition] < wavelengths.min() or self.centers[transition] > wavelengths.max(): # if line is out of range, move to next element in loop
                 raise ValueError(f'Line {transition} out of wavelength range of spectrum')
             
-            #############################################
-            ### Continuum subtraction and uncertainty ###
-            #############################################
-        
+            ### Continuum subtraction and uncertainty
             # convert to velocities around the center of the line and select a region of the spectrum for continuum fitting
             velocities = DataHandling.convert_to_velocity(wavelengths, self.centers[transition]) 
-            domain = np.abs(velocities) < self.regionwidth 
+            domain = np.abs(velocities) < self.uncertaintywindow_width 
             region_v = velocities[domain] ; region_flux = flux[domain] ; region_extinction_unc = extinction_unc[domain]
-            
-            # continuum subtract
-            continuumflux = self.get_continuum_fit(region_v, region_flux)
-            if continuumflux is None: # if continuum subtraction fails (None is returned), move to next element in loop
-                del self.centers_valid[transition]
-                # print(f'Continuum fit for {transition} failed, skipping and deleting from centers dictionary')
-                continue
 
+            continuumflux, continuumflux_unc = self.get_continuum_splinefit(self.knots_v[transition], region_v, region_flux, spline_order=2, jit_num=100)
             region_flux -= continuumflux
-
-            # find uncertainty on the flux in the spectrum; passed to the Gaussian fit later
-            if uncertainty_method == 'easy':
-                uncertainty_flux = self.get_uncertainty_easy(region_v, region_flux) # this is unique per line (SNR changes with wavelength)
-            else:
-                raise ValueError('uncertainty_method must be `easy`')
             
-            ########################################
-            ### Gaussian fit and integrated flux ###
-            ########################################
-
+            ### Gaussian fit and integrated flux 
             # select the line region
             line_v, line_reg_flux = DataHandling.window_region(region_v, region_flux,
                                                 window_width=self.fitlinewidth, exclude=False)[:-1]
-            line_v, line_reg_extinction_unc = DataHandling.window_region(region_v, region_extinction_unc,
+            _, line_reg_extinction_unc = DataHandling.window_region(region_v, region_extinction_unc,
+                                                window_width=self.fitlinewidth, exclude=False)[:-1]
+            _ , line_reg_continuumflux_unc = DataHandling.window_region(region_v, continuumflux_unc,
                                                 window_width=self.fitlinewidth, exclude=False)[:-1]
             
             
@@ -417,7 +438,7 @@ class DataHandling:
                 print(f'Too many NaNs in region, skipping {transition} and deleting from centers dictionary')
                 continue
             
-            fit_v, fit_flux, uncertainty_gauss, blueshift, sigma = self.perform_linefit(line_v, line_reg_flux, uncertainty_flux)
+            fit_v, fit_flux, uncertainty_gauss, blueshift, sigma = self.perform_linefit(line_v, line_reg_flux, line_reg_continuumflux_unc)
             line_reg_extinction_unc_intp = interp1d(line_v, line_reg_extinction_unc, fill_value='extrapolate')(fit_v)
             uncertainty_flux = np.sqrt(uncertainty_gauss**2 + line_reg_extinction_unc_intp**2) # combine uncertainties 
             line_lambda, line_lambdaflux, line_lambdaflux_unc = self.convert_flux_units(fit_v, fit_flux, uncertainty_flux, transition)

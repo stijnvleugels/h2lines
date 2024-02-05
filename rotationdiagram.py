@@ -76,9 +76,11 @@ class RotationDiagram:
 
     @staticmethod
     def calc_columndensity(linecenter:float, A:float, int_flux:u.quantity.Quantity, int_flux_unc:u.quantity.Quantity) -> tuple[u.quantity.Quantity, u.quantity.Quantity]:
-        ''' Take care to define the solid angle - but this should only matter for the total column density, not the temperature. 
+        ''' Calculate column density from integrated flux of a transition.
+            Take care to define the solid angle - but this should only matter for the total column density, not the temperature. 
             Assumes linecenter has no astropy unit, but is in um. A is the Einstein A coefficient in s^{-1}, witout astropy unit.
-            Equation from Gredel 1994 '''
+            Equation from e.g. Gredel 1994 
+        '''
         
         angularsize = 2 * (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
         solid_angle = np.pi * (angularsize)**2
