@@ -1,17 +1,23 @@
 
 from astropy.io import fits
+from networkx import sigma
 import numpy as np
-from numpy import ndarray
+from numpy import mean, ndarray
+from regex import F
 import cubehandler as ch
+from decorators import CatchFileNotFoundError
 import handler1d as dh1d
 from tqdm import tqdm
 from scipy.interpolate import RegularGridInterpolator
+from scipy.optimize import curve_fit
 import plotly.express as px
 import matplotlib.pyplot as plt
 from scipy.signal import convolve2d
 import rotationdiagram as rd
 import astropy.units as u
 import os
+from astropy.modeling.models import Gaussian2D
+from astropy.convolution import Gaussian2DKernel
 
 # np.bool = np.bool_ # fix for plotly express 
 
@@ -159,8 +165,7 @@ class Maps:
         '''
 
         ra = coordinates['ra'][0,:]
-        dec = coordinates['dec'][:,0]
-
+        dec = coordinates['dec'][:,0] 
         if empty_nans:
             map[map == 0] = np.nan # set 0 values to NaNs
 
@@ -241,32 +246,91 @@ class Regridding(Maps):
             if transition not in self.linecenters.keys():
                 continue
             self.dict_maps['coordinates'][transition] = map
-        
-    def get_kernel(self, transition:str) -> np.ndarray:
-        ''' Get the kernel for regridding - there are two options:
-            1. deprecated
-            2. Use some measure of the overall spectral cube in the lowest resolution channel (e.g. sum of fluxes)
-            Kernel is always calculated from the line intensity map, not blueshift/uncertainty/sigmas
+
+    @staticmethod
+    def Gauss2D( xy, amp, x0, y0, sigma_x, sigma_y):
+        ''' 2D Gaussian function; calls on astropy.modeling.models.Gaussian2D.evaluate().
+            xy: tuple of x and y coordinates 
+            Returns the 2D Gaussian evaluated at the given coordinates, as a 1D array so it can be used in curve_fit. 
         '''
+        x, y = xy
+        # ravel because curve_fit expects 1D arrays
+        return Gaussian2D.evaluate(x.ravel(), y.ravel(), amp, x0, y0, sigma_x, sigma_y, theta=0).ravel()
+    
+    def fit_gaussian(self, x, y, psf, initial_guess:tuple) -> tuple:
+        ''' Fit a 2D Gaussian to the data '''
+        # ravel the data because curve_fit expects 1D arrays in data. Force all parameters to be positive.
+        popt, pcov = curve_fit(Regridding.Gauss2D, (x, y), psf.ravel(), p0=initial_guess, bounds=([0, 0, 0, 0, 0], [np.inf, np.inf, np.inf, np.inf, np.inf]))
+        return popt, pcov
 
-        if self.kernel_method == 'lineintensity':
-            pass
-        elif self.kernel_method == 'sumfluxes':
-            spec = self.wav_spec_he[transition][1]
-            kernel = np.nansum(spec, axis=0) # sum over the wavelength axis
-        else:
-            raise ValueError('kernel_method must be either "lineintensity" or "sumfluxes".')
-        
-        kernel /= np.nansum(kernel) # normalise kernel such that the sum is 1
-        kernel[np.isnan(kernel)] = 0 # set NaNs to 0; convolution does not work with NaNs
+    def crop_psf(self, psf:np.ndarray) -> np.ndarray:
+        ''' Crop the PSF around the peak pixel with a width of 2*kernel_width pixels '''
 
-        # crop the kernel around the peak pixel, so that the center pixel of the convolution is the same location as before convolution
-        peakpixel = np.unravel_index(np.argmax(kernel), kernel.shape) # find the peak pixel of the kernel
-        kernel_cropped = kernel[peakpixel[0]-self.kernel_width:peakpixel[0]+self.kernel_width+1, 
+        peakpixel = np.unravel_index(np.argmax(psf), psf.shape) # find the peak pixel of the kernel
+        psf_cropped = psf[peakpixel[0]-self.kernel_width:peakpixel[0]+self.kernel_width+1, 
                                 peakpixel[1]-self.kernel_width:peakpixel[1]+self.kernel_width+1
                                 ] # draw a square around the peak pixel
+        return psf_cropped
+
+    def get_gauss_psf_width(self, transition:str) -> tuple[np.ndarray, np.ndarray]:
+        ''' Get gaussian kernel width for a given transition. Used later to find the necessary kernel width to go between two channels.
+            sigma_x and sigma_y have units of arcsec.
+        '''
+        _, spec, he = self.wav_spec_he[transition]
+        pixelsize = he['CDELT2']*3600 # arcsec/pixel
+        psf = np.nansum(spec, axis=0) # sum over the wavelength axis
+
+        # get sigma_x, sigma_y from psf by fitting a 2D Gaussian
+        y, x = np.mgrid[:psf.shape[0], :psf.shape[1]]
+        y = y*pixelsize 
+        x = x*pixelsize # convert to arcsec
+
+        # p0 is (amp, x0, y0, sigma_x, sigma_y)
+        popt, pcov = self.fit_gaussian(x, y, psf, initial_guess=(np.max(psf), psf.shape[0]/2 *pixelsize, psf.shape[1]/2*pixelsize, 10*pixelsize, 10*pixelsize))
+        sigma_x, sigma_y = popt[3], popt[4]
+
+        return sigma_x, sigma_y
+    
+    def get_gauss_conv_kernel(self, transition:str):
+        ''' Get the gaussian kernel for regridding from the 2D Gaussian fit to the PSF. 
+            Kernel has units of pixels; automatically converts sigma_x and sigma_y (in arcsec) to pixels.
+        '''
+        sigma_x, sigma_y = self.get_gauss_psf_width(transition)
+        pixelsize = self.wav_spec_he[transition][2]['CDELT2']*3600 # arcsec/pixel
+        if self.sigma_x_lowest is None: # if the lowest resolution channel has not been found yet
+            raise ValueError('Lowest resolution channel not found yet. Run get_lowres_properties() first.')
+
+        sigma_kernel_x = np.sqrt(self.sigma_x_lowest**2 - sigma_x**2) # width of the kernel in x direction
+        sigma_kernel_y = np.sqrt(self.sigma_y_lowest**2 - sigma_y**2) # width of the kernel in y direction
+
+        # sigma has units of arcsec, so we need to convert to pixels
+        sigma_kernel_x /= pixelsize
+        sigma_kernel_y /= pixelsize
+        try:
+            kernel = Gaussian2DKernel(x_stddev=sigma_kernel_x, y_stddev=sigma_kernel_y, 
+                                      x_size=2*self.kernel_width+1, y_size=2*self.kernel_width+1)
+        except ValueError: # if the kernel width is too small, raise an error
+            print(sigma_x, sigma_y, 'sigma_x, sigma_y for transition', transition)
+            print(self.sigma_x_lowest, self.sigma_y_lowest, 'sigma_x_lowest, sigma_y_lowest')
+            raise ValueError(f'Kernel width too small for transition {transition}.')
         
-        return kernel, kernel_cropped
+        return kernel
+      
+    def get_sumflux_kernel(self, transition:str) -> tuple[np.ndarray, np.ndarray]:
+        ''' Get the kernel for regridding from the sum of all flux in the channel, normalised.
+            Does not convert for pixel size differences; clearly the wrong approach.
+        '''
+
+        spec = self.wav_spec_he[transition][1]
+        psf = np.nansum(spec, axis=0) # sum over the wavelength axis
+        
+        psf /= np.nansum(psf) # normalise kernel such that the sum is 1
+        psf[np.isnan(psf)] = 0 # set NaNs to 0; convolution does not work with NaNs
+
+        # crop the kernel around the peak pixel, so that the center pixel of the convolution is the same location as before convolution
+        psf_cropped = self.crop_psf(psf)
+        
+        return psf, psf_cropped
 
     def get_lowres_properties(self) -> None:
         ''' Find the lowest resolution channel with line detections and return its ra, dec and kernel '''
@@ -285,22 +349,31 @@ class Regridding(Maps):
             world_coords = ch.CubeHandler.get_coordinates(header)
             ra_lowres, dec_lowres = world_coords[0], world_coords[1]
 
-            # the kernel (normalised such that the sum of the kernel is 1)
-            kernel, kernel_cropped = self.get_kernel(transition)
-
             if prev_res > header['CDELT2']:
                 raise ValueError('The headers (and therefore the linecenters dict) are not ordered in decreasing resolution.')
             prev_res = header['CDELT2']
-        print(f'Lowest resolution channel found with resolution {header["CDELT2"]*3600} arcsec/pixel. {transition} was used as reference channel.')
 
+        lowest_res_transitions = [] # list of transitions in the lowest resolution channel
+        for transition in self.linecenters.keys():
+            header = self.wav_spec_he[transition][2]
+            if header['CDELT2'] == prev_res: # since it is read from the header, should be exactly equal
+                lowest_res_transitions.append(transition)
+        self.lowest_res_transitions = lowest_res_transitions
         self.ra_lowres = ra_lowres
         self.dec_lowres = dec_lowres
-        self.kernel = kernel
-        self.kernel_cropped = kernel_cropped
 
+        # store psf width of the lowest resolution channel; needed to calculate kernel width for other channels
+        sigma_x_lowest, sigma_y_lowest = self.get_gauss_psf_width(self.lowest_res_transitions[0]) 
+        self.sigma_x_lowest = sigma_x_lowest
+        self.sigma_y_lowest = sigma_y_lowest
+        
+        print(f'Lowest resolution channel found with resolution {header["CDELT2"]*3600:.3f} arcsec/pixel. {lowest_res_transitions} are in the reference channel.')
+
+    @CatchFileNotFoundError
     def convolve_img(self) -> None:
-        ''' Convolve the property maps to the lowest resolution channel.
-            input: a dictionary with the property to convolve (e.g. linefluxes, blueshifts, sigmas)
+        ''' Convolve the property maps to the lowest resolution channel, assuming PSFs are Gaussian.
+            Automatically finds the lowest resolution channel with line detections and uses this as the reference channel.
+            Does not convolve the lowest resolution channel, as this is the reference channel.
         '''
 
         self.get_lowres_properties() # get the reference grid and kernel
@@ -309,10 +382,12 @@ class Regridding(Maps):
         for map in self.map_to_regrid:
             property_conv = {}
             for transition, property in self.dict_maps[map].items():
-                # convolution kernel
-
                 property[np.isnan(property)] = 0 # set NaNs to 0; convolution does not work with NaNs
-                convolved = convolve2d(property, self.kernel_cropped, mode='same') # convolve with cropped kernel
+                if transition in self.lowest_res_transitions: # if the transition is the lowest resolution, do not convolve
+                    convolved = property
+                else:
+                    kernel = self.get_gauss_conv_kernel(transition)
+                    convolved = convolve2d(property, kernel, mode='same') # convolve with cropped kernel
                 property_conv[transition] = convolved
             convolved_maps[map] = property_conv
     
@@ -350,14 +425,16 @@ class Regridding(Maps):
         self.regridded_maps = all_regridded_maps
         return all_regridded_maps
     
-    @staticmethod
-    def get_relevant_pixels(linefluxes_dict, linefluxes_unc_dict) -> tuple[ndarray, ndarray]:
-        ''' Due to smoothing, some pixels are not 0 anymore, but very close to 0. Approximately filter out the pixels where we do not detect a line but we do have a non-zero value. '''
+    def get_relevant_pixels(self, linefluxes_dict, linefluxes_unc_dict) -> tuple[dict, dict]:
+        ''' Due to smoothing, some pixels are not 0 anymore, but very close to 0. 
+            Approximately filter out the pixels where we do not detect a line but we do have a non-zero value. 
+        '''
 
         for transition, intensity_map in linefluxes_dict.items():
-            intensity_map[intensity_map == 0] = np.nan # make sure that non-detections are not counted for the mean
-            intensity_map[intensity_map < np.nanmean(intensity_map)] = 0
-            linefluxes_unc_dict[transition][intensity_map == 0] = 0
+            if transition not in self.lowest_res_transitions: # lowest res transition is not convolved
+                intensity_map[intensity_map == 0] = np.nan # make sure that non-detections are not counted for the mean
+                intensity_map[intensity_map < np.nanmedian(intensity_map)] = 0
+                linefluxes_unc_dict[transition][intensity_map == 0] = 0
 
         return linefluxes_dict, linefluxes_unc_dict
     
@@ -371,7 +448,7 @@ class Regridding(Maps):
         # we need to filter pixels that are background, but became non-zero after smoothing - these will lead to bad rotation diagram fits as there is no real data there.
         if not hasattr(self, 'called_get_T_N_map'): # only perform filtering on first call
             self.called_get_T_N_map = True
-            linefluxes_dict, linefluxes_unc_dict = Regridding.get_relevant_pixels(self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc'])
+            linefluxes_dict, linefluxes_unc_dict = self.get_relevant_pixels(self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc'])
         else:
             linefluxes_dict, linefluxes_unc_dict = self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc']
         return super().get_T_N_map(linefluxes_dict, linefluxes_unc_dict, linecenters, savestr, lines_minimum)
@@ -392,7 +469,7 @@ class Regridding(Maps):
 
         return ax, handles, labels
     
-    def plot_regridded(self, fig:plt.Figure, ax:plt.Axes, mapname:str, transition:str, kwarg_dict:dict) -> plt.Axes:
+    def plot_regridded(self, fig:plt.Figure, ax:plt.Axes, mapname:str, transition:str, kwarg_dict:dict) -> tuple[plt.Figure, plt.Axes]:
         ''' Plot the regridded map for a given map type (e.g. linefluxes, blueshifts) and transition;
             Calls the plot_map function from the Maps class.
 
@@ -412,9 +489,9 @@ class Regridding(Maps):
         ''' Convert string coordinates of form xxhyymzzs aadbbmccs to degree coordinates '''
 
         from astropy.coordinates import SkyCoord
-        coordinates = SkyCoord(coordinates, frame='fk5')
-        ra = coordinates.ra.deg
-        dec = coordinates.dec.deg
+        coordinates_sky = SkyCoord(coordinates, frame='fk5')
+        ra = coordinates_sky.ra.deg
+        dec = coordinates_sky.dec.deg
             
         return ra, dec
 

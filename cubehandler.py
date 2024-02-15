@@ -54,7 +54,7 @@ class CubeHandler:
 
         return xcent,ycent
 
-    def intp_aperture(self, position1:str, position2:str, num_intp:int=10):
+    def intp_aperture(self, position1:str, position2:str, num_intp:int=10) -> None:
         ''' Interpolate the aperture coordinates between two positions
             `position1`, `position2`: positions in format 'hhmmss.sss ddmmss.sss'
             `num_intp`: number of interpolated positions between the two positions
@@ -135,7 +135,7 @@ class CubeHandler:
             radius_scale = 1.5
 
         for i in range(len(names)): # loop this way because we only want to read the data once
-            wav, data, he = CubeHandler.ReadChannel(names[i])
+            wav, data, he = CubeHandler.read_channel(names[i])
             
             # data,he = fits.getdata(names[i], header=True)
             # data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
@@ -232,7 +232,7 @@ class CubeHandler:
         for position, coords in self.annuluscoords_dict.items():
             
             spec_cube = spec_cube_allcoords[position]
-            wbin1,fbin1 = CubeHandler.MergeOrders(spec_cube)
+            wbin1,fbin1 = CubeHandler.merge_orders(spec_cube)
             binned_spec[position] = (wbin1,fbin1)
 
         return binned_spec

@@ -11,7 +11,7 @@ from decorators import CatchFileNotFoundError
 class RotationDiagram:
     ''' Class to fit a Boltzmann distribution to a rotation diagram to calculate the temperature and column density. '''
 
-    def __init__(self, position:str=None, plots:bool=False) -> None:
+    def __init__(self, position:str='', plots:bool=False) -> None:
         self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
         self.position = position
@@ -36,18 +36,17 @@ class RotationDiagram:
         self.molecule_number = int(line[0:2])
         self.isotopologue_number = int(line[2])
 
-        for key in all_transition_properties.keys(): # convert to arrays
-            all_transition_properties[key] = np.array(all_transition_properties[key])
+        all_transition_properties_arr = {key:np.array(all_transition_properties[key]) for key in all_transition_properties.keys()} # convert to arrays
             
         # convert Elower to Eupper 
-        all_transition_properties['Eupper'] = all_transition_properties['linecenter'] + all_transition_properties['Elower'] # in wavenumber, 1/cm
+        all_transition_properties_arr['Eupper'] = all_transition_properties_arr['linecenter'] + all_transition_properties_arr['Elower'] # in wavenumber, 1/cm
         # convert wavenumber to wavelength in micron 
-        all_transition_properties['linecenter'] = 1 / all_transition_properties['linecenter'] *10**4
-        all_transition_properties['Elower'] = 1 / all_transition_properties['Elower'] *10**4
+        all_transition_properties_arr['linecenter'] = 1 / all_transition_properties_arr['linecenter'] *10**4
+        all_transition_properties_arr['Elower'] = 1 / all_transition_properties_arr['Elower'] *10**4
         
         filehandle.close()
 
-        return all_transition_properties
+        return all_transition_properties_arr
     
     @staticmethod
     def get_partitionfunction(molecule_number:int, isotopologue_number:int, T:float) -> float:
@@ -83,6 +82,7 @@ class RotationDiagram:
         '''
         
         angularsize = 2 * (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
+        angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
         solid_angle = np.pi * (angularsize)**2
         N = int_flux * 4*np.pi * linecenter*u.um/ (solid_angle * (c.h*c.c*A/u.s))
         N = N.to(u.cm**-2)
@@ -120,7 +120,7 @@ class RotationDiagram:
             `centers`: the transition names and linecenters (in micron)
             `integrated_fluxes`:  the transition names and integrated fluxes (any unit)
             `integrated_fluxes_unc`: the transition names and uncertainties on the integrated fluxes (unit same as integrated_fluxes)
-            returns: `E`, `Nu_gu` that plot the rotationdiagram fit, `fitparameters` and their `fitstd`, `N_total`, `N_total_unc` '''
+            returns: `fitparameters` and their `fitstd`, `N_total`, `N_total_unc` '''
 
         transition_properties = self.get_transition_properties(centers)
         E_upper = []

@@ -1,5 +1,10 @@
+from math import isnan
+from matplotlib import axes
 import numpy as np
 from scipy.ndimage import rotate
+from skimage.measure import profile_line
+import matplotlib.pyplot as plt
+from typing import Union
 
 # TODO:
 # - subtract systematic velocity from blueshift image if user wants to
@@ -17,7 +22,10 @@ class BlueShifts:
 
     @staticmethod
     def get_systematic_velocity() -> float:
-        ''' Find systematic velocity based on Na doublet and Brackett gamma lines in NIRSpec'''
+        ''' Find systematic velocity based on Na doublet and Brackett gamma lines in NIRSpec.
+            Returns the average of the blueshifts of the detected lines.
+            NOTE: currently only works for HH26: hardcoded annulus coordinates for it, and this is the only source with NIRSpec data from which we take the systematic velocity.
+        '''
 
         import cubehandler as ch
         import handler1d as dh1d
@@ -29,20 +37,20 @@ class BlueShifts:
         # extract spectrum in aperture 
         cube_handler = ch.CubeHandler(instrument="NIRSpec", instr_dir=nir_dir)
         cube_handler.annuluscoords_dict = annuluscoords_dict
-        spec_cube = cube_handler.ApertureExtract(norm=False)
-        binned_spec = cube_handler.GetBinnedSpec(spec_cube) 
+        spec_cube = cube_handler.extract_aperture(norm=False)
+        binned_spec = cube_handler.get_binned_spec(spec_cube)
         spectrum = binned_spec['_onsource']
 
         # get integrated fluxes 
-        datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=True)
+        datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=True, source='HH26')
         datahandler_hh26.centers = nirspec_centers_na
         # change the following values because it is a doublet and the lines are close together
         datahandler_hh26.uncertaintywindow_width = 2000 # in km/s
         datahandler_hh26.fitlinewidth = 500 # in km/s
         
-        _, _, blueshifts, _ = datahandler_hh26.GetIntegratedFlux(uncertainty_method='easy',
-                                                                        wavelengths=spectrum[0],
-                                                                        flux=spectrum[1])
+        _, _, blueshifts, _ = datahandler_hh26.run_get_integrated_flux( wavelengths=spectrum[0],
+                                                                    flux=spectrum[1],
+                                                                    )
         print(f'Found blueshifts: {blueshifts}')
         blueshifts = np.array(list(blueshifts.values()))
         systemv = np.mean(blueshifts[blueshifts != 0]) # average over detected lines (if fit fails, blueshift is 0. Remove these values)
@@ -139,3 +147,70 @@ class BlueShifts:
         return np.nanmedian(angles[0] + angles[1])
     
  
+def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, jet_length:int, n_points:int=10, width:int=5, ax=None):
+    ''' Calculate the velocity across the jet axis.
+        Parameters:
+        - blueshift_map: 2D array with the blueshift map
+        - source_pixel: tuple with the x and y pixel coordinates of the source, from which the jet originates
+        - jet_angle: angle of the jet in degrees (converted to radians in the function)
+        - jet_length: length of the jet in pixels
+        - n_points: number of points along the jet axis to calculate the velocity across the jet (evenly spaced)
+        - width: width of the jet velocity profile to measure in pixels (in either direction from the jet axis)
+    '''
+
+    vrads = []
+    jet_angle = jet_angle / 180 * np.pi # convert to radians
+    blueshift_map[np.isnan(blueshift_map)] = 0 # because profile_line does not accept nan values
+
+    # draw line in direction of jet
+    jet_axis_end = ( source_pixel + np.array([-np.cos(jet_angle), +np.sin(jet_angle)]) * jet_length ).astype(int)
+    jet_axis_start = source_pixel 
+
+    # get n_points along the jet axis
+    jet_axis_interp = np.array([np.linspace(jet_axis_start[0], jet_axis_end[0], n_points), np.linspace(jet_axis_start[1], jet_axis_end[1], n_points)]).astype(int)
+        
+    # get line perpendicular to jet axis
+    across_jet = np.array([np.sin(jet_angle), np.cos(jet_angle)]) * width
+
+    for i in range(jet_axis_interp.shape[1]): # find the velocity across the jet axis at each point
+        jet_axis_point = jet_axis_interp[:,i]
+        start_pix = jet_axis_point - across_jet
+        end_pix = jet_axis_point + across_jet
+
+        vrad_axis = profile_line(blueshift_map, start_pix[::-1], end_pix[::-1], linewidth=2, order=0, mode='constant')
+        vrads.append(vrad_axis)
+
+        if ax is not None:
+            ax.plot([start_pix[0],end_pix[0]], [start_pix[1],end_pix[1]], label='perpendicular', color='black')
+
+    if ax is not None:
+        ax.imshow(blueshift_map, origin='lower', cmap='RdBu_r', vmin=-60, vmax=60)
+        ax.plot([source_pixel[0],jet_axis_end[0]], [source_pixel[1],jet_axis_end[1]], label='jet axis', color='black')
+        
+    if ax is not None:
+        return np.array(vrads), ax
+    return np.array(vrads)
+
+def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, ax_kwargs_line:dict=None, ax_kwargs_scat:dict=None) -> Union[axes.Axes,None]: # need to update to >=3.10 to use | in type hint
+    ''' Calculate the median velocity across the jet axis and plot it with a 2nd degree polynomial fit. '''
+
+    axis_dists = np.zeros(vrads.shape[1])
+    median_vrads = np.zeros(vrads.shape[1])
+
+    for across_jet_idx in range(vrads.shape[1]): # take median of all points at some distance from the jet axis
+        column_vrads = vrads[:,across_jet_idx]
+        vrads_valid = column_vrads[column_vrads != 0] 
+        axis_dists[across_jet_idx] = across_jet_idx *pixelsize - jet_width/2*pixelsize # need to insert here: correct pixel scale
+        if len(vrads_valid) == 0:
+            median_vrads[across_jet_idx] = np.nan
+            continue
+        median_vrads[across_jet_idx] = np.median(vrads_valid)
+    
+    poly = np.polyfit(axis_dists, median_vrads, 2, )
+    
+    if ax is not None:
+        if np.isnan(poly).any():
+            return ax
+        ax.scatter(axis_dists[::-1], median_vrads, **ax_kwargs_scat)
+        ax.plot(axis_dists[::-1], np.polyval(poly, axis_dists), **ax_kwargs_line)
+        return ax

@@ -55,7 +55,12 @@ class DataHandling:
                                                      '(0,0) S(3)':[-1000, -800, -500, -300, 300, 500, 800, 1000],
                                                      '(0,0) S(2)':[-1000, -800, -500, -250, 250, 500, 800, 1000],
                                                      '(0,0) S(1)':[-1050, -600, -200, 400, 700, 1100],
-                                                     '(0,0) S(0)':[-1000, -600, -400, -200, 350, 800, 1000]} ) # knots for the continuum spline fit
+                                                     '(0,0) S(0)':[-1000, -600, -400, -200, 350, 800, 1000],
+                                                     
+                                                     'Brackett gamma':[-1000, -600, -300, 400, 800],
+                                                     'Na I doublet1':[-1000, -600, -300, 800, 1000],
+                                                     'Na I doublet2':[-1000, -600, 400, 800],
+                                                     '(1,0) S(1)':[-1000, -600, -300, 400, 800] } ) # knots for the continuum spline fit
 
         
     def read_data(self) -> tuple[np.ndarray, np.ndarray]:
@@ -225,8 +230,8 @@ class DataHandling:
                                             p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,70]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
 
-            # peak of the gaussian must be at least 3 sigma higher than the uncertainty around the center of the line or sigma not too close to the bound
-            if fitparameters[0] < 5*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1: 
+            # peak of the gaussian must be at least 3 sigma higher than the uncertainty around the center of the line or sigma/mu not too close to the bound
+            if fitparameters[0] < 5*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1 or fitparameters[1] > 69.9 or fitparameters[1] < -69.9: 
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
             else:
@@ -302,17 +307,19 @@ class DataHandling:
         return a*x + b
     
     @CatchFileNotFoundError
-    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=500, jit_std:int=1, spline_order:int=3):
+    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=100, jit_std:int=1, spline_order:int=2):
         ''' Fit a spline to the continuum:
             - jitter around the given knots jit_num times to get a distribution of continuum anchor points.
             - Note that the anchor points can also be between wavelength channels, as the spectrum is interpolated. 
             - fit a spline to those anchor points to get a distribution of continuum fits
-
         '''
 
         flux_interpolator = interp1d(v_region, flux_region, kind='cubic') # such that we can evaluate the spline at any point
         flux_cont_subtracted = np.zeros((jit_num, len(flux_region))) # array to store the jittered continuum fits
         stepsize_v = np.mean(np.diff(v_region)) 
+
+        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        # ax.step(v_region, flux_region, label='spectrum', where='mid')
 
         for n in range(jit_num): # jitter the knots and fit a spline to the jittered knots
             jitter = np.random.normal(loc=0, scale=jit_std*stepsize_v, size=len(knots_v)) # jitter the knots
@@ -322,19 +329,27 @@ class DataHandling:
             contfit_jit = spline_jit(v_region) # evaluate the spline at the original wavelengths to subtract it
             flux_cont_subtracted[n,:] = flux_region - contfit_jit
 
+            # ax.scatter(jittered_knots, flux_interpolator(jittered_knots), color='red', alpha=0.1, zorder=1)
+            # ax.plot(v_region, contfit_jit, color='green', alpha=0.1, zorder=0)
+
+        # ax.set_xlabel('velocity (km/s)')
+        # plt.savefig(f'{self.exdir}/figures/splinefit_allsplines/{self.transition}/{self.position}.png')
+        # plt.clf()
+
         # get continuum fit and its uncertainty (with np.std, despite the fact that the distribution is not Gaussian)
         spline = make_interp_spline(knots_v, flux_interpolator(knots_v), k=spline_order)
         contfit = spline(v_region)
         contfit_err = np.std(flux_cont_subtracted, axis=0)
 
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
-        ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.01, zorder=1)
-        ax.fill_between(v_region, -contfit_err, +contfit_err, alpha=0.5)
-        ax.legend()
-        ax.set_xlabel('velocity (km/s)')
-        plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
-        plt.show()
+        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        # # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
+        # ax.step(v_region, flux_region, label='spectrum', where='mid')
+        # ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
+        # ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
+        # ax.legend()
+        # ax.set_xlabel('velocity (km/s)')
+        # plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
+        # plt.clf()
 
         return contfit, contfit_err
 
