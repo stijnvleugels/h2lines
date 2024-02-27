@@ -60,7 +60,12 @@ class DataHandling:
                                                      'Brackett gamma':[-1000, -600, -300, 400, 800],
                                                      'Na I doublet1':[-1000, -600, -300, 800, 1000],
                                                      'Na I doublet2':[-1000, -600, 400, 800],
-                                                     '(1,0) S(1)':[-1000, -600, -300, 400, 800] } ) # knots for the continuum spline fit
+                                                     '(1,0) S(1)':[-1000, -600, -300, 400, 800],
+                                                     '(1,0) S(2)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) S(3)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) S(4)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) S(5)':[-1000, -600, -400, 400, 800],
+                                                      } ) # knots for the continuum spline fit
 
         
     def read_data(self) -> tuple[np.ndarray, np.ndarray]:

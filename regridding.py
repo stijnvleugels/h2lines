@@ -1,9 +1,7 @@
 
 from astropy.io import fits
-from networkx import sigma
 import numpy as np
 from numpy import mean, ndarray
-from regex import F
 import cubehandler as ch
 from decorators import CatchFileNotFoundError
 import handler1d as dh1d

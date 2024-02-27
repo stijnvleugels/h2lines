@@ -1,4 +1,3 @@
-from math import isnan
 from matplotlib import axes
 import numpy as np
 from scipy.ndimage import rotate
@@ -160,6 +159,7 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
 
     vrads = []
     jet_angle = jet_angle / 180 * np.pi # convert to radians
+    blueshift_map = blueshift_map.copy()
     blueshift_map[np.isnan(blueshift_map)] = 0 # because profile_line does not accept nan values
 
     # draw line in direction of jet
