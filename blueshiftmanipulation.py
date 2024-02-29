@@ -200,7 +200,7 @@ def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, a
     for across_jet_idx in range(vrads.shape[1]): # take median of all points at some distance from the jet axis
         column_vrads = vrads[:,across_jet_idx]
         vrads_valid = column_vrads[column_vrads != 0] 
-        axis_dists[across_jet_idx] = across_jet_idx *pixelsize - jet_width/2*pixelsize # need to insert here: correct pixel scale
+        axis_dists[across_jet_idx] = across_jet_idx *pixelsize - jet_width/2*pixelsize # correction for pixel size is included
         if len(vrads_valid) == 0:
             median_vrads[across_jet_idx] = np.nan
             continue

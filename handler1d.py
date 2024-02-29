@@ -41,7 +41,7 @@ class DataHandling:
     source: str = None                                                             # name of the source
     A_ks: dict = field(default_factory = lambda: {'HH26':4.256, 
                                                   'CED':4.256, 
-                                                  'IRAS':4.256, 
+                                                  'IRAS':1.16, 
                                                   'HH48':0.336}  )                 # extinction in K-band for each source; Antoniucci et al. 2008 / Davis et al. 2011 for HH26, Sturm et al. for HH48
     sigma_A_ks: dict = field(default_factory = lambda: {'HH26':0.672, 
                                                         'CED':0.672, 
