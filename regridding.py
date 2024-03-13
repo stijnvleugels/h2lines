@@ -52,6 +52,7 @@ class Maps:
 
         datahandler_hh26_miri_perline = dh1d.DataHandling(centers={transition:linecenter},
                                                           position=None, mute=True, source=source)
+        # datahandler_hh26_miri_perline.A_ks['HH26'] = 2
         
         # TODO:
         #   - this is more efficiently done with xarray because it lets me save the data in one array with labels
@@ -83,7 +84,7 @@ class Maps:
         blueshifts[blueshifts == 0] = np.NaN # set 0 values to NaNs
         return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     
-    def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3) -> tuple[np.ndarray, np.ndarray]:
+    def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3, FWHM=None) -> tuple[np.ndarray, np.ndarray]:
         ''' Create temperature and column density map given dict of transitions to use and their lineflux (and uncertainty) maps.
             lines_minimum sets the minimum number of lines required to fit a rotationdiagram - else, return 0. '''
 
@@ -118,7 +119,8 @@ class Maps:
                 fitparameters, fitstd, N_total, N_total_unc = pixel.fit_rotationdiagram(centers_dict, 
                                                                                         intensity_dict, 
                                                                                         intensity_unc_dict,
-                                                                                        savestr=savestr
+                                                                                        savestr=savestr,
+                                                                                        FWHM=FWHM
                                                                                         )
 
                 fit_Ts[xpixel, ypixel] = fitparameters[1]
@@ -364,6 +366,8 @@ class Regridding(Maps):
         sigma_x_lowest, sigma_y_lowest = self.get_gauss_psf_width(self.lowest_res_transitions[0]) 
         self.sigma_x_lowest = sigma_x_lowest
         self.sigma_y_lowest = sigma_y_lowest
+        self.FWHM = 2*np.sqrt(2*np.log(2))*np.max([sigma_x_lowest, sigma_y_lowest]) # FWHM of the kernel in arcsec; fwhm=2*sqrt(2*ln(2))*sigma for a Gaussian. Assumes it's6 circular.
+        print('Set FHWM to', self.FWHM, 'arcsec for transition')
         
         print(f'Lowest resolution channel found with resolution {header["CDELT2"]*3600:.3f} arcsec/pixel. {lowest_res_transitions} are in the reference channel.')
 
@@ -449,7 +453,7 @@ class Regridding(Maps):
             linefluxes_dict, linefluxes_unc_dict = self.get_relevant_pixels(self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc'])
         else:
             linefluxes_dict, linefluxes_unc_dict = self.regridded_maps['linefluxes'], self.regridded_maps['linefluxes_unc']
-        return super().get_T_N_map(linefluxes_dict, linefluxes_unc_dict, linecenters, savestr, lines_minimum)
+        return super().get_T_N_map(linefluxes_dict, linefluxes_unc_dict, linecenters, savestr, lines_minimum, FWHM=self.FWHM)
 
     def plot_kernel(self, ax:plt.Axes, **kwargs) -> plt.Axes:
         ''' Plot the kernel used for regridding '''

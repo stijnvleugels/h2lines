@@ -74,16 +74,19 @@ class RotationDiagram:
         return select_transition_properties
 
     @staticmethod
-    def calc_columndensity(linecenter:float, A:float, int_flux:u.quantity.Quantity, int_flux_unc:u.quantity.Quantity) -> tuple[u.quantity.Quantity, u.quantity.Quantity]:
+    def calc_columndensity(linecenter:float, A:float, int_flux:u.quantity.Quantity, int_flux_unc:u.quantity.Quantity, FWHM=None) -> tuple[u.quantity.Quantity, u.quantity.Quantity]:
         ''' Calculate column density from integrated flux of a transition.
             Take care to define the solid angle - but this should only matter for the total column density, not the temperature. 
-            Assumes linecenter has no astropy unit, but is in um. A is the Einstein A coefficient in s^{-1}, witout astropy unit.
+            Assumes linecenter has no astropy unit, but is in um. A is the Einstein A coefficient in s^{-1}, without astropy unit.
             Equation from e.g. Gredel 1994 
+                - FWHM: full width at half maximum of the PSF in arcsec. If not given, assumes it scales as lambda/D. 
+                  This should be given if using the convolved line maps, since them FWHM is the same for all.
         '''
-        
-        angularsize = 2 * (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
-        angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
-        solid_angle = np.pi * (angularsize)**2
+        if FWHM is not None:
+            solid_angle = (FWHM / 3600 *np.pi/180  / 2)**2 * np.pi # radians, with angular size = area of circle with radius FWHM/2
+        else:
+            angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
+            solid_angle = np.pi * (angularsize)**2
         N = int_flux * 4*np.pi * linecenter*u.um/ (solid_angle * (c.h*c.c*A/u.s))
         N = N.to(u.cm**-2)
 
@@ -115,11 +118,13 @@ class RotationDiagram:
         return N, N_unc
     
     @CatchFileNotFoundError
-    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str) -> tuple[np.ndarray, np.ndarray, float, float]:
+    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None) -> tuple[np.ndarray, np.ndarray, float, float]:
         ''' Fit a Boltzmann distribution to the rotation diagram.
             `centers`: the transition names and linecenters (in micron)
             `integrated_fluxes`:  the transition names and integrated fluxes (any unit)
             `integrated_fluxes_unc`: the transition names and uncertainties on the integrated fluxes (unit same as integrated_fluxes)
+            `savestr`: string to save the plot
+            `FWHM`: the full width at half maximum of the PSF in arcsec. If not given, assumes it scales as lambda/D.
             returns: `fitparameters` and their `fitstd`, `N_total`, `N_total_unc` '''
 
         transition_properties = self.get_transition_properties(centers)
@@ -134,7 +139,8 @@ class RotationDiagram:
             # calculate column density of each transition upper level
             N, N_unc = RotationDiagram.calc_columndensity(transition_properties[transition]['linecenter'], 
                                                           transition_properties[transition]['A'],
-                                                          integrated_fluxes[transition], integrated_fluxes_unc[transition]
+                                                          integrated_fluxes[transition], integrated_fluxes_unc[transition],
+                                                          FWHM=FWHM
                                                         )
             N_log = np.log(N.value / transition_properties[transition]['gup']) ; N_log_unc = np.abs(N_unc / N) # calculate ln(Nu/gu) and uncertainty
             Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)

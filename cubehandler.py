@@ -115,7 +115,7 @@ class CubeHandler:
     def read_channel(filename:str):
         ''' Reads NIRSpec/MIRI spectra fits files given filename '''
 
-        data,he = fits.getdata(filename, header=True)
+        data,he = fits.getdata(filename, header=True) 
         data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
         wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
         

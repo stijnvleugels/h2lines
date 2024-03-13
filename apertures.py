@@ -14,6 +14,12 @@ def get_constants(source):
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
+    elif source == 'IRAS':
+        miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_IRAS'
+        nir_dir = '' # no NIRSpec data for IRAS
+    elif source == 'CED':
+        miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_CED'
+        nir_dir = ''
     else:
         raise ValueError('source not recognized')
 
@@ -22,6 +28,12 @@ def get_constants(source):
                             "_offsource":"5h46m03.707s -0d14m48.354s",
                             "_midsource":"5h46m03.675s -0d14m48.800s"
                             } 
+    elif source == 'IRAS':
+        annuluscoords_dict = {"_onsource":"15h43m02.23s -34d09m07.0s",
+         } # determined in carta by me, cannot find a proper knot in the image, literature mentions a bunch all over with different lines (CORINOS paper)
+    elif source == 'CED':
+        annuluscoords_dict = {"_onsource":"11h06m46.31s -77d22m32.8s",
+         } # determined in carta by me
     else:
         raise ValueError('source not recognized')
     
@@ -105,3 +117,102 @@ def aperture_int_flux(source, instrument_to_use):
             centers_positions[position].update(datahandler_hh26.centers_valid)
 
     return binned_spec, fluxes_positions, fluxes_unc_positions, blueshifts_positions, sigmas_positions, centers_positions, rd_Ts, rd_Ns
+
+
+def select_continuum_channels(wvl, flux, num_windows:int, pctile_upper:float=95, pctile_lower:float=70):
+    ''' Select continuum channels (i.e. channels that do not contain the line), perform continuum fit. 
+        `pctile_upper`: top percentile of flux values to exclude most of the absorption
+        `pctile_lower`: bottom percentile of flux values to exclude most of the absorption
+        `num_windows`: number of windows to consider; within each window, the top pctile_upper and bottom pctile_lower of flux values are selected
+        Returns the continuum flux for each channel in v. '''
+    
+    begin = 0; end = 0 # to loop over the channels 
+    
+    # create boolean array with all continuum channels as True
+    window_channels = np.array(np.zeros(wvl.shape),dtype=bool) # all False; select the continuum pixels as True
+    region_split = np.linspace(np.min(wvl), np.max(wvl),num_windows) # the window boundaries
+    
+    for i in range(num_windows-1): # there are num_windows-1 regions
+        # don't select the windows that contain the line:
+
+        # select potential continuum channels: take top pctile of values to exclude most of the absorption
+        window_start = region_split[i]
+        window_end = region_split[i+1]
+        window = (wvl > window_start) & (wvl < window_end)
+        flux_window = flux[window]
+                    
+        continuum_level_lower = np.percentile(flux_window,pctile_lower)
+        continuum_level_upper = np.percentile(flux_window,pctile_upper)
+        continuum_channels = (flux_window > continuum_level_lower) & (flux_window < continuum_level_upper)
+
+        # add the continuum channels as True to the boolean array
+        end += len(continuum_channels) # end index of the window
+        window_channels[begin:end] = continuum_channels
+        begin += len(continuum_channels) # begin index of the next window
+    
+    return window_channels
+
+def silicate_extinction(source:str, *args, **kwargs):
+    ''' Measure the silicate extinction in the MIRI spectrum. 
+        Returns the optical depth at 9.7 micron and the Av and Ak upper and lower limits. 
+        The extinction is measured using the onsource position.
+        *args are passed to select_continuum_channels and should contain the number of windows to consider, kwargs can contain the pctile_upper and pctile_lower values.
+    '''
+    Av_over_Ak = 7.75
+    binned_spec = aperture_int_flux(source,'MIRI')[0]
+    wvl = binned_spec['_onsource'][0]
+    flux = binned_spec['_onsource'][1] # always use onsource position for silicate extinction fit, because the feature is not detected offsource
+
+    continuum_fit_regions1 = ( (wvl > 4.9) & (wvl < 5.3) ) 
+    continuum_fit_regions2 = ( (wvl > 23.8) & (wvl < 23.9) )
+    continuum_fit_regions3 = ( (wvl > 25) & (wvl < 28) ) # manually defined three regions to fit the continuum
+
+    continuum_wvl = [] ; continuum_flux = []
+    for region in [continuum_fit_regions1, continuum_fit_regions2, continuum_fit_regions3]:
+        continuum_channels_mask = select_continuum_channels(wvl[region], flux[region], *args, **kwargs)
+        continuum_wvl.append(wvl[region][continuum_channels_mask])
+        continuum_flux.append(flux[region][continuum_channels_mask])
+
+    continuum_wvl = np.concatenate(continuum_wvl) ; continuum_flux = np.concatenate(continuum_flux)
+
+    continuum_fit = np.polyfit(continuum_wvl, continuum_flux, 3) # fit a 3rd order polynomial to the continuum
+    continuum = np.polyval(continuum_fit, wvl)
+    flux_norm = binned_spec['_onsource'][1] / continuum
+    tau = -np.log(flux_norm)
+
+    fig, ax = plt.subplots(1, 1, figsize=(12, 6))
+    ax.set_title('Silicate extinction fit')
+    ax.step(wvl, flux, where='mid')
+    ax.set_xlabel('Wavelength [micron]')
+    ax.set_ylabel('Flux [mJy]')
+    ax.plot(wvl, continuum, label='Continuum fit')
+    ax.set_xlim(5, 28)
+    plt.show()
+
+    fig, ax = plt.subplots(1, 1, figsize=(12, 6))
+    ax.set_title('Silicate optical depth')
+    ax.step(wvl, tau, where='mid')
+    ax.axhline(0, color='k', linestyle='--')
+    ax.axvline(9.7, color='y', linestyle='--')
+    ax.set(xlabel='Wavelength [micron]', ylabel='Optical depth')
+    ax.invert_yaxis()
+    plt.show()
+
+    # measure optical depth around 9.7 micron
+    wvl_selection = (wvl > 9.6) & (wvl < 9.8)
+    tau_9_7 = np.mean(tau[wvl_selection])
+
+    Av_upper_limit = tau_9_7 * 18.5 # for the ISM
+    Av_lower_limit = tau_9_7 * 9 # for dense clouds
+
+    # convert to A_k 
+    Ak_upper_limit = Av_upper_limit / Av_over_Ak
+    Ak_lower_limit = Av_lower_limit / Av_over_Ak
+
+    print(f'Optical depth at 9.7 micron: {tau_9_7:.2f}')
+    print(f'Av upper limit: {Av_upper_limit:.2f} mag')
+    print(f'Av lower limit: {Av_lower_limit:.2f} mag')
+    print(f'A_k upper limit: {Ak_upper_limit:.2f} mag')
+    print(f'A_k lower limit: {Ak_lower_limit:.2f} mag')
+
+    return Ak_lower_limit, Ak_upper_limit
