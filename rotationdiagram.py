@@ -4,9 +4,15 @@ import astropy.units as u
 import astropy.constants as c
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
-from hapi import *
-
 from decorators import CatchFileNotFoundError
+import sys, os, io
+
+# suppress the output text of the hapi module upon import
+text_trap = io.StringIO()
+sys.stdout = text_trap
+from hapi import partitionSum
+sys.stdout = sys.__stdout__
+
 
 class RotationDiagram:
     ''' Class to fit a Boltzmann distribution to a rotation diagram to calculate the temperature and column density. '''

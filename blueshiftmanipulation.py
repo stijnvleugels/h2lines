@@ -1,3 +1,4 @@
+from re import U
 from matplotlib import axes
 import numpy as np
 from scipy.ndimage import rotate
@@ -6,6 +7,7 @@ import matplotlib.pyplot as plt
 from typing import Union
 from astropy.coordinates import SkyCoord
 from collections import defaultdict
+from regridding import get_source_pixel
 
 
 class BlueShifts:
@@ -145,7 +147,8 @@ class BlueShifts:
         return np.nanmedian(angles[0] + angles[1])
     
  
-def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, jet_length:int, n_points:int=10, width:int=5, ax=None):
+
+def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, jet_length:int, halfwidth:int=5, n_points:int=10, ax=None) -> Union[np.ndarray,tuple[np.ndarray,axes.Axes]]:
     ''' Calculate the velocity across the jet axis.
         Parameters:
         - blueshift_map: 2D array with the blueshift map
@@ -154,6 +157,7 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
         - jet_length: length of the jet in pixels
         - n_points: number of points along the jet axis to calculate the velocity across the jet (evenly spaced)
         - width: width of the jet velocity profile to measure in pixels (in either direction from the jet axis)
+        - ax: matplotlib axis to plot the jet axis and perpendicular lines on the blueshift map (optional)
     '''
 
     vrads = []
@@ -169,7 +173,7 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
     jet_axis_interp = np.array([np.linspace(jet_axis_start[0], jet_axis_end[0], n_points), np.linspace(jet_axis_start[1], jet_axis_end[1], n_points)]).astype(int)
         
     # get line perpendicular to jet axis
-    across_jet = np.array([np.sin(jet_angle), np.cos(jet_angle)]) * width
+    across_jet = np.array([np.sin(jet_angle), np.cos(jet_angle)]) * halfwidth
 
     for i in range(jet_axis_interp.shape[1]): # find the velocity across the jet axis at each point
         jet_axis_point = jet_axis_interp[:,i]
@@ -190,7 +194,7 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
         return np.array(vrads), ax
     return np.array(vrads)
 
-def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, ax_kwargs_line:dict=None, ax_kwargs_scat:dict=None) -> Union[axes.Axes,None]: # need to update to >=3.10 to use | in type hint
+def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, ax_kwargs_line:Union[dict,None]=None, ax_kwargs_scat:Union[dict,None]=None) -> Union[axes.Axes,None]: 
     ''' Calculate the median velocity across the jet axis and plot it with a 2nd degree polynomial fit. '''
 
     axis_dists = np.zeros(vrads.shape[1])
@@ -213,5 +217,48 @@ def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, a
         ax.scatter(axis_dists[::-1], median_vrads, **ax_kwargs_scat)
         ax.plot(axis_dists[::-1], np.polyval(poly, axis_dists), **ax_kwargs_line)
         return ax
+    
+def jet_params(line):
+    ''' Get the jet parameters for the line. (angle, length, width) in units (degrees, pixels, pixels) '''
+    angle = 47
+    jet_params_all = {'(0,0) S(0)':{'angle':angle, 'length':20, 'width':13}, 
+                      '(0,0) S(1)':{'angle':angle, 'length':20, 'width':19},
+                      '(0,0) S(2)':{'angle':angle, 'length':20, 'width':19},
+                      '(0,0) S(3)':{'angle':angle, 'length':15, 'width':19},
+                      '(0,0) S(4)':{'angle':angle, 'length':15, 'width':13},
+                      '(0,0) S(5)':{'angle':angle, 'length':20, 'width':13},
+                      '(0,0) S(6)':{'angle':angle, 'length':20, 'width':13},
+                      '(0,0) S(7)':{'angle':angle, 'length':20, 'width':13},
+                      '(0,0) S(8)':{'angle':angle, 'length':20, 'width':13},
+    }
+
+    if line not in jet_params_all:
+        raise ValueError(f'Jet parameters for line {line} are not defined.')
+    return jet_params_all[line]
+
+def plot_median_v_across(dict_maps_miri:dict, line:str, 
+                             color:Union[str,None]=None, marker:Union[str,None]=None, ax:Union[axes.Axes,None]=None) -> Union[axes.Axes,None]:
+    ''' Plot the median velocity across the jet axis for a certain line in the blueshift map. '''
+    jet_angle, jet_length, jet_width = jet_params(line).values()
+    blueshift_map = dict_maps_miri['HH26']['blueshifts'][line]
+    
+    ra = dict_maps_miri['HH26']['coordinates'][line].item()['ra'][0,:]
+    dec = dict_maps_miri['HH26']['coordinates'][line].item()['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
+    source_pixel = get_source_pixel('HH26', (ra, dec))
+
+    # convert axis to au instead of arcsec
+    pixelsize = np.abs(ra[1] - ra[0]) * 3600 # in arcsec
+    d = 400 # pc; distance to HH26
+    pixelsize = pixelsize * d # in au
+
+    fig_lines, ax_lines = plt.subplots(1,1, figsize=(8,6))
+    vrads, ax_lines = v_across_jet(blueshift_map, source_pixel, jet_angle, jet_length=jet_length, halfwidth=jet_width//2, n_points=10, ax=ax_lines)
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/velocity/v_jet_lines_{line}.png')
+    plt.close(fig_lines)
+
+    ax = median_v_across(vrads, jet_width=jet_width, pixelsize=pixelsize, ax=ax, 
+                            ax_kwargs_scat={'color':color, 'marker':marker, 's':25, 'alpha':0.8}, ax_kwargs_line={'color':color, 'linewidth':3})
+    return ax
 
 
+# TODO: implement acceleration measuremeant (i.e. velocity along jet axis, not across it)

@@ -8,7 +8,7 @@ import warnings
 import cubehandler as ch
 import handler1d as h1d
 import apertures as ap
-from regridding import map_to_var, get_offset, get_source_pixel
+from regridding import map_to_var, get_offset
 import blueshiftmanipulation as bm
 
 def set_defaults():
@@ -225,21 +225,23 @@ def fig_N_map(paper_fig_dir:str, dict_maps_miri:dict):
 
     plt.savefig(f'{paper_fig_dir}HH26_N.png', bbox_inches='tight', dpi=1000)
 
-def fig_nirspec_map(paper_fig_dir:str, dict_maps_nirspec:dict):
+def nirspec_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ''' Make figure of NIRSpec map. '''
 
     for lineflux_map in dict_maps_nirspec['HH26']['linefluxes'].keys():
-        Sx_img = dict_maps_nirspec['HH26']['linefluxes'][lineflux_map]
+        Sx_img = dict_maps_nirspec['HH26']['linefluxes'][lineflux_map] / 10**(-14)
+        Sx_img[Sx_img==0] = np.nan
         Sx_coords = dict_maps_nirspec['HH26']['coordinates'][lineflux_map]
         Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
 
         fig, ax = plt.subplots(1, 1, figsize=(8, 8))
-        img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()])
+        img = ax.imshow(Sx_img, origin='lower', cmap='Reds', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()],
+                        vmin=0, vmax=np.nanpercentile(Sx_img, 90))
         ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
 
         cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
         cbar.ax.tick_params(labelsize=12)
-        cbar.set_label('Line flux [erg/s/cm$^2$]', fontsize=16)
+        cbar.set_label('Line flux [$10^{-14}$ erg/s/cm$^2$]', fontsize=16)
 
         ax.set_facecolor('black')
         ax.grid(color='white', linestyle='--', alpha=0.2)
@@ -248,52 +250,34 @@ def fig_nirspec_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         ax.set_title(f'{lineflux_map}')
         ax.legend(loc='upper right')
 
-        ax.set_xticks(np.arange(-2, 5, 2))
-        ax.set_yticks(np.arange(-2, 5, 2))
+        ax.set_xticks(np.arange(-1, 2.1, 0.5))
+        ax.set_yticks(np.arange(-1, 2.1, 0.5))
         ax.set_yticklabels(ax.get_yticks())
         ax.set_xticklabels(ax.get_xticks())
-        ax.set_xlim(4.1, -2.1)
-        ax.set_ylim(-2.1, 5.1)
+        ax.set_xlim(2, -1)
+        ax.set_ylim(-1, 2)
 
         plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
-        plt.show()
+        # plt.show()
 
-def velocity_across_axis(dict_maps_miri:dict):
-    # make the figure of jet axis distance vs radial velocity
-    from matplotlib.pyplot import grid, jet
-    from skimage.measure import profile_line
-
-    source = 'HH26'
-    jet_angle = 47
-    jet_length = 20
-    colors = plt.cm.viridis(np.linspace(0,1,len(dict_maps_miri[source]['linefluxes'].keys())))
+def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
+    ''' Make figure of jet axis distance vs radial velocity. '''
+    colors = plt.cm.viridis(np.linspace(0.3,1,len(lines_to_plot)))
     markers = ['^', 's', '^', 'v', 'd', 'p', '^']
-    linestyles = [':', '--', '-.', '-', ':', '--', '-.']
 
-    fig, ax = plt.subplots(nrows=1, ncols=len(dict_maps_miri[source]['linefluxes'].keys()), figsize=(30,6), gridspec_kw={'wspace':0.3, 'hspace':0.3})
-    fig2, ax2 = plt.subplots(figsize=(6,8))
-    ax2.axvline(0, color='black', linestyle='--')
-    for i,line in enumerate(dict_maps_miri[source]['linefluxes'].keys()):
-        ax[i].set_title(f'{source} {line}')
-        blueshift_map = dict_maps_miri[source]['blueshifts'][line]
+    fig, ax = plt.subplots(figsize=(6,8))
+    for i,line in enumerate(lines_to_plot):
+        color = colors[i]
+        marker = markers[i%6]
+        ax = bm.plot_median_v_across(dict_maps_miri, line, color, marker, ax)
 
-        ra = dict_maps_miri['HH26']['coordinates'][line].item()['ra'][0,:] # access using .item() because npzfile stores the dict as a numpy array
-        dec = dict_maps_miri['HH26']['coordinates'][line].item()['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
-        source_pixel = get_source_pixel('HH26', (ra, dec))
-
-        # convert axis to au instead of arcsec
-        pixelsize = np.abs(ra[1] - ra[0]) * 3600 # in arcsec
-        d = 400 # pc; distance to HH26
-        pixelsize = pixelsize * d # in au
-
-        vrads, ax[i] = bm.v_across_jet(blueshift_map, source_pixel, jet_angle, jet_length=jet_length, width=6, n_points=10, ax=ax[i])
-        ax2 = bm.median_v_across(vrads, jet_width=13, pixelsize=pixelsize, ax=ax2, 
-                                ax_kwargs_scat={'color':colors[i], 'marker':markers[i%6], 's':25, 'alpha':0.8}, ax_kwargs_line={'color':colors[i], 'linewidth':3})
-        ax2.set_xlabel('distance from jet [au]')
-        ax2.set_ylabel('radial velocity [km/s]')
-
-    ax2.set_xlim([-700, 500])
-    plt.show()
+    if ax is not None:
+        ax.set_xlabel('distance from jet [au]')
+        ax.set_ylabel('radial velocity [km/s]')
+        ax.axvline(0, color='black', linestyle='--')
+        ax.set_xlim([-700, 500])
+        plt.savefig(f'{paper_fig_dir}HH26_vacross.png', dpi=300, bbox_inches='tight')
+        plt.show()
 
 def main():
     paper_fig_dir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/'
@@ -303,8 +287,8 @@ def main():
     warnings.filterwarnings('ignore')
     dict_maps_miri, dict_maps_nirspec, source_coords = map_to_var('HH26')
     # HH26_S2_map(paper_fig_dir, dict_maps_miri)
-    # fig_nirspec_map(paper_fig_dir, dict_maps_nirspec)
-    velocity_across_axis(dict_maps_miri)
+    nirspec_map(paper_fig_dir, dict_maps_nirspec)
+    # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri)
 
 if __name__ == '__main__':
     main()
