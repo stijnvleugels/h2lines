@@ -24,9 +24,16 @@ def get_constants(source):
         raise ValueError('source not recognized')
 
     if source == 'HH26':
-        annuluscoords_dict = {"_onsource":"5h46m03.631s -0d14m49.521s", 
+        annuluscoords_dict = { "_onsource":"5h46m03.631s -0d14m49.521s", 
                             "_offsource":"5h46m03.707s -0d14m48.354s",
-                            "_midsource":"5h46m03.675s -0d14m48.800s"
+                            # "_midsource":"5h46m03.675s -0d14m48.800s",
+                            # "_southofknot":"5h46m03.707s -0d14m48.846s",
+                            # "_northofknot":"5h46m03.707s -0d14m48.000s",
+                            # "_eastofknot":"5h46m03.660s -0d14m48.354s",
+                            # "_westofknot":"5h46m03.740s -0d14m48.354s",
+                            # "_southwestofknot":"5h46m03.740s -0d14m48.846s",
+                            # "_northeastofknot":"5h46m03.660s -0d14m48.000s",
+                            # "_northwestofknot":"5h46m03.740s -0d14m48.000s",
                             } 
     elif source == 'IRAS':
         annuluscoords_dict = {"_onsource":"15h43m02.23s -34d09m07.0s",
@@ -97,6 +104,10 @@ def aperture_int_flux(source, instrument_to_use):
             datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=False, source=source)
             if instrument == 'NIRSpec':
                 datahandler_hh26.centers = nirspec_centers_manual
+            elif instrument == 'MIRI':
+                miri_centers = datahandler_hh26.centers
+                # only take S(1) to S(5) for rotation diagram fitting 
+                datahandler_hh26.centers = {key:val for key, val in miri_centers.items() if 'S' in key and int(key[-2]) < 6}
             
             int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='easy',
                                                                         wavelengths=spectrum[0],

@@ -85,7 +85,10 @@ class RotationDiagram:
         if FWHM is not None:
             solid_angle = (FWHM / 3600 *np.pi/180  / 2)**2 * np.pi # radians, with angular size = area of circle with radius FWHM/2
         else:
-            angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
+            # TODO: choose a good angular size in the case that we do aperture extract
+            angularsize = 17*u.um / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
+            angularsize = 0.5*u.arcsec.to(u.rad) # we choose an aperture of 0.5 arcsec in radius
+            # angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
             solid_angle = np.pi * (angularsize)**2
         N = int_flux * 4*np.pi * linecenter*u.um/ (solid_angle * (c.h*c.c*A/u.s))
         N = N.to(u.cm**-2)
@@ -146,9 +149,9 @@ class RotationDiagram:
             Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)
             
             if self.plots:
-                ax.errorbar(E_upper[-1], N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
+                ax.errorbar(E_upper[-1] / 1.38e-16, N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
                 if np.isfinite(N_log):
-                    t = ax.text(E_upper[-1], N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
+                    t = ax.text(E_upper[-1] / 1.38e-16, N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
                     # t.set_bbox(dict(facecolor='white', alpha=0.5, edgecolor='white'))
             
         # convert to arrays, remove failed fits
@@ -176,16 +179,17 @@ class RotationDiagram:
         boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
 
         if self.plots:
-            ax.plot(fit_E, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
-            ax.fill_between(fit_E, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
-            ax.set_xlim(np.min(E_upper[permitted])-0.5e-13,np.max(E_upper[permitted])+0.5e-13)
-            ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.2,np.max(Nu_gu_transitions[permitted])+0.2)
-            ax.set_xlabel('Energy of upper level (erg)')
+            ax.set_title(f'Rotation diagram for {self.position}')
+            ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
+            # ax.fill_between(fit_E / 1.38e-16, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
+            # ax.set_xlim(np.min(E_upper[permitted])-0.5e-13,np.max(E_upper[permitted])+0.5e-13)
+            # ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.2,np.max(Nu_gu_transitions[permitted])+0.2)
+            ax.set_xlabel('Energy of upper level (K)')
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
             ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
             ax.legend()
             fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
-            # plt.show()
+            plt.show()
             plt.clf()
 
         return fitparameters, fitstd, N_total, N_total_unc

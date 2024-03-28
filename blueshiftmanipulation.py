@@ -4,9 +4,9 @@ from scipy.ndimage import rotate
 from skimage.measure import profile_line
 import matplotlib.pyplot as plt
 from typing import Union
+from astropy.coordinates import SkyCoord
+from collections import defaultdict
 
-# TODO:
-# - subtract systematic velocity from blueshift image if user wants to
 
 class BlueShifts:
 
@@ -50,10 +50,9 @@ class BlueShifts:
         _, _, blueshifts, _ = datahandler_hh26.run_get_integrated_flux( wavelengths=spectrum[0],
                                                                     flux=spectrum[1],
                                                                     )
-        print(f'Found blueshifts: {blueshifts}')
+        # print(f'Found blueshifts: {blueshifts}')
         blueshifts = np.array(list(blueshifts.values()))
         systemv = np.mean(blueshifts[blueshifts != 0]) # average over detected lines (if fit fails, blueshift is 0. Remove these values)
-
         return systemv # km/s
     
     def correct_systematic_velocity(self) -> None:
@@ -214,3 +213,5 @@ def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, a
         ax.scatter(axis_dists[::-1], median_vrads, **ax_kwargs_scat)
         ax.plot(axis_dists[::-1], np.polyval(poly, axis_dists), **ax_kwargs_line)
         return ax
+
+

@@ -1,3 +1,7 @@
+''' This file contains code to regrid the maps to the lowest resolution channel, and to produce the line maps.
+    It also contains several functions to read in the stored maps after they are produced.
+'''
+
 
 from astropy.io import fits
 import numpy as np
@@ -16,6 +20,9 @@ import astropy.units as u
 import os
 from astropy.modeling.models import Gaussian2D
 from astropy.convolution import Gaussian2DKernel
+from collections import defaultdict
+import glob
+from astropy.coordinates import SkyCoord
 
 # np.bool = np.bool_ # fix for plotly express 
 
@@ -52,7 +59,7 @@ class Maps:
 
         datahandler_hh26_miri_perline = dh1d.DataHandling(centers={transition:linecenter},
                                                           position=None, mute=True, source=source)
-        # datahandler_hh26_miri_perline.A_ks['HH26'] = 2
+        # datahandler_hh26_miri_perline.A_ks['HH26'] = 2 # pick some other A_k value to study its effect
         
         # TODO:
         #   - this is more efficiently done with xarray because it lets me save the data in one array with labels
@@ -177,7 +184,6 @@ class Maps:
         return fig, ax
 
 
-# subclass to regrid maps
 class Regridding(Maps):
 
     def __init__(self, 
@@ -432,6 +438,8 @@ class Regridding(Maps):
             Approximately filter out the pixels where we do not detect a line but we do have a non-zero value. 
         '''
 
+        # take only the pixels with 
+
         for transition, intensity_map in linefluxes_dict.items():
             if transition not in self.lowest_res_transitions: # lowest res transition is not convolved
                 intensity_map[intensity_map == 0] = np.nan # make sure that non-detections are not counted for the mean
@@ -507,3 +515,99 @@ class Regridding(Maps):
             ax.scatter(ra, dec, label=position, **kwargs)
 
         return ax
+
+
+def read_stored_maps(source:str) -> tuple[dict, dict]:
+    ''' Read stored maps from the stored_maps folder for [source] and return the miri and nirspec maps as dict'''
+
+    dict_maps_miri = defaultdict(dict)
+    dict_maps_nirspec = defaultdict(dict)
+    dict_maps_miri[source] = defaultdict(dict)
+    dict_maps_nirspec[source] = defaultdict(dict)
+
+    # add miri maps to dict 
+    for file in glob.glob(f'C:/Users/stijn/Documents/jaar 2/MRP/stored_maps/{source}*.npz'):
+        property_name = file.split('_')[-1].split('.')[0]
+        if property_name in ['unc','nirspec']: # skip these maps
+            continue
+        dict_maps_miri[source][property_name] = {}
+        npzfile = np.load(file, allow_pickle=True)
+        
+        for key in npzfile.files:
+            dict_maps_miri[source][property_name][key] = npzfile[key]
+            # set 0 values to nan so that bgcolor can be set to black
+            dict_maps_miri[source][property_name][key][dict_maps_miri[source][property_name][key] == 0] = np.nan
+
+    # add nirspec maps to dict
+    properties = ['linefluxes', 'linefluxes_unc', 'blueshifts', 'sigmas', 'coordinates']
+    for i, property in enumerate(properties):
+        data = np.load(f'stored_maps/HH26_{property}_nirspec.npz', allow_pickle=True)
+        for key in data.keys():
+            dict_maps_nirspec[source][property] = data[key].item()
+
+    return dict_maps_miri, dict_maps_nirspec
+
+def source_coords_str():
+    ''' Get string coordinates of source in degrees. '''
+    source_coords_dict = {
+    'HH26': ['5h46m03.631s -0d14m49.521s'], # on source; off source is '5h46m03.707s -0d14m48.354s'
+    'IRAS': ['15h43m02.23s -34d09m07.0s'], # determined in carta, cannot find a proper knot in the image, literature mentions a bunch all over with different lines (CORINOS paper)
+    'CED': ['11h06m46.31s -77d22m32.8s'], # determined in carta
+    }
+    return source_coords_dict
+
+def get_source_coords(source:str) -> tuple[float,float]:
+    ''' Get coordinates of source in degrees. '''
+    source_coords_dict = source_coords_str()
+    source_coords_wcs = source_coords_dict[source]
+    skycoords_obj = SkyCoord(source_coords_wcs, frame='fk5')
+    source_coords_deg = (skycoords_obj.ra.deg[0], skycoords_obj.dec.deg[0]) 
+
+    return source_coords_deg
+
+def get_source_pixel(source, im_coords):
+    """ Get the pixel coordinates of the source in the map given the source name and the image coordinates. """
+    source_coords = source_coords_str()
+
+    dict_sources_coords = defaultdict(list)
+    for i, coords in enumerate(source_coords[source]):
+        coords = SkyCoord(coords, frame='fk5')
+        dict_sources_coords[source].append( (coords.ra.deg, coords.dec.deg) )
+
+    source_coords = dict_sources_coords[source][0]
+    source_pixel_x = np.argmin(np.abs(im_coords[0] - source_coords[0]))
+    source_pixel_y = np.argmin(np.abs(im_coords[1] - source_coords[1]))
+    source_pixel = (source_pixel_x, source_pixel_y)
+    return source_pixel
+
+def get_offset(Sx_coords:np.ndarray, source:str):
+    ''' Convert coordinates of map e.g. S(x) to offset from source in arcsec. '''
+    source_coords = get_source_coords(source)
+
+    Sx_ra = Sx_coords['ra'] ; Sx_dec = Sx_coords['dec']
+    source_ra, source_dec = source_coords
+    Sx_ra = Sx_ra - source_ra ; Sx_dec = Sx_dec - source_dec
+
+    Sx_ra_offset = Sx_ra * np.cos(np.radians(source_dec)) * 3600
+    Sx_dec_offset = Sx_dec * 3600
+    return Sx_ra_offset, Sx_dec_offset
+
+def shift_to_sys_v(blueshifts, inclination:float=0):
+    ''' Shift blueshifts to systemic velocity. 
+        Takes blueshifts in km/s (because this is what system_v has as units), inclination in degrees.
+    '''
+    import blueshiftmanipulation as bm
+    system_v = bm.BlueShifts.get_systematic_velocity()
+    blueshifts -= system_v
+    blueshifts /= np.sin(np.radians(inclination))
+    return blueshifts
+
+def map_to_var(source:str) -> tuple[dict, dict, tuple]:
+    ''' Run utility functions to read the stored map data and save it in variables. Return dict of MIRI and NIRSPEC maps and source coordinates in degrees. '''
+    dict_maps_miri, dict_maps_nirspec = read_stored_maps(source=source)
+    source_coords = get_source_coords(source)
+    for source in dict_maps_miri.keys():
+        if source == 'HH26':
+            for key in dict_maps_miri[source]['blueshifts'].keys():
+                dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key], inclination=40)
+    return dict_maps_miri, dict_maps_nirspec, source_coords

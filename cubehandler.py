@@ -150,7 +150,7 @@ class CubeHandler:
 
                 # mask aperture in each order
                 for mask_frame_i,mask_frame in enumerate(mask):
-                    mask_radius = 1/(he['cdelt1']*3600*radius_scale) # mask aperture with constant radius of 1 arcsec
+                    mask_radius = 0.75/(he['cdelt1']*3600*radius_scale) # mask aperture with constant radius of 0.5 arcsec
                     data_masked[mask_frame_i,~CubeHandler.rmask(mask_frame, mask_radius, xcent-1, ycent)] = np.nan # set everything outside aperture to nan
 
                 spec = np.nansum(data_masked, axis = (1,2))    
