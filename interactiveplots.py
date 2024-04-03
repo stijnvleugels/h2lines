@@ -84,8 +84,8 @@ class InteractiveHeatmap:
         if self.source_coordinates is None:
             return fig
         
-        ra = self.maps[source_id]['coordinates'][map_type].item()['ra'][0,:] # access using .item() because npzfile stores the dict as a numpy array
-        dec = self.maps[source_id]['coordinates'][map_type].item()['dec'][:,0]
+        ra = self.maps[source_id]['coordinates'][map_type]['ra'][0,:] # access using .item() because npzfile stores the dict as a numpy array
+        dec = self.maps[source_id]['coordinates'][map_type]['dec'][:,0]
 
         # get source coordinates in pixel coordinates
         for coord_tuple in self.source_coordinates[source_id]:
@@ -188,15 +188,15 @@ class InteractiveHeatmap:
             zdata = self.maps[source_id][property][map_type]
             fig = self.make_heatmap(zdata, **kwargs_dict['heatmap'])
             fig = self.update_figure_layout(fig, **kwargs_dict['layout'])
-            fig = self.add_source_coordinates(fig, source_id, map_type)
+            # fig = self.add_source_coordinates(fig, source_id, map_type)
 
             # DISCLAIMER; this is the wackiest way to update the coordinates, but setting them directly in the heatmap doesn't work as then it's not possible to find back the right hover image easily.
             # a solution maybe is to set the coordinates and then look for the pixel in the hover_callback using argmin of the difference but that's also inefficient
             axis_stepsize = 5
             # the 'ra' and 'dec' in coords are the full grids, so we only need one axis to label in one direction (the other is the same for all pixels)
-            dec = self.maps[source_id]['coordinates'][map_type].item()['dec']
+            dec = self.maps[source_id]['coordinates'][map_type]['dec']
             dec_steps = dec[:,0][::axis_stepsize]
-            ra = self.maps[source_id]['coordinates'][map_type].item()['ra'] # access using .item() because npzfile stores the dict as a numpy array
+            ra = self.maps[source_id]['coordinates'][map_type]['ra'] # access using .item() because npzfile stores the dict as a numpy array
             ra_physical = ra * np.cos(dec/180*np.pi) # convert to physical size
             ra_steps = ra_physical[0,:][::axis_stepsize]
 

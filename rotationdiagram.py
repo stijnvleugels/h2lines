@@ -165,13 +165,13 @@ class RotationDiagram:
         E_upper = np.array(E_upper)
         Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
 
-        # Perform Boltzmann fit to the points
+        # Perform Boltzmann fit to the points)
         fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
                                               sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
                                               p0=[200,2000], bounds = ([0,0],[+np.inf,5000])) 
         fitstd = np.sqrt(np.diag(covariance))
-
-        if fitparameters[1] > 3000: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
+        
+        if fitparameters[1] > 4900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
            fitparameters = (0, 0) ; fitstd = (0, 0)
         
         try:
@@ -194,8 +194,8 @@ class RotationDiagram:
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
             ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
             ax.legend()
-            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
-            plt.show()
+            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=500)
+            # plt.show()
             plt.clf()
 
         return fitparameters, fitstd, N_total, N_total_unc

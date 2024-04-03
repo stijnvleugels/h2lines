@@ -4,13 +4,20 @@ import matplotlib.style as style
 import handler1d as dh1d
 import cubehandler as ch
 import rotationdiagram as rd
+import plotly.express as px
 
 style.use('tableau-colorblind10')
 plt.rcParams.update({'font.size': 14})
 
 
-def get_constants(source):
-    ''' Set bunch of constants e.g. directories, coordinates, line centers, etc. '''
+def get_constants(source) -> tuple[str, str, dict, dict]:
+    ''' Set bunch of constants e.g. directories, coordinates, line centers, etc. 
+        Returns:
+            - miri_dir: directory with MIRI data
+            - nir_dir: directory with NIRSpec data
+            - annuluscoords_dict: dictionary with coordinates for each annulus
+            - nirspec_centers_manual: dictionary with manually determined line centers for NIRSpec
+    '''
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
@@ -26,7 +33,9 @@ def get_constants(source):
     if source == 'HH26':
         annuluscoords_dict = { "_onsource":"5h46m03.631s -0d14m49.521s", 
                             "_offsource":"5h46m03.707s -0d14m48.354s",
-                            # "_midsource":"5h46m03.675s -0d14m48.800s",
+                            "_midsource":"5h46m03.675s -0d14m48.800s",
+                            "_nearonsource":"5h46m03.658s -0d14m49.000s",	
+                            "_nearoffsource":"5h46m03.684s -0d14m48.700s",
                             # "_southofknot":"5h46m03.707s -0d14m48.846s",
                             # "_northofknot":"5h46m03.707s -0d14m48.000s",
                             # "_eastofknot":"5h46m03.660s -0d14m48.354s",
@@ -47,17 +56,21 @@ def get_constants(source):
     nirspec_centers_manual = {  
                             '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, '(1,0) S(5)':1.8358, 
                             '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
-                            '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039,
-                            # '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
+                            '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+                            '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
                             '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
                             '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
                             '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
                             }	
 
-    nirspec_centers_manual = {  'Na I doublet1':2.206242 , 
-                                'Na I doublet2':2.208969, 
-                                'Brackett gamma':2.16612, 
-                                '(1,0) S(1)':2.1218 # add the Na doublet ?
+    nirspec_centers_manual = {  
+                                # 'Na I doublet1':2.206242, 
+                                # 'Na I doublet2':2.208969, 
+                                # 'Brackett gamma':2.16612, 
+                                '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
+                                # '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+                                # '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
+                                # '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
                                 }
     
     return miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual
@@ -106,7 +119,7 @@ def aperture_int_flux(source, instrument_to_use):
                 datahandler_hh26.centers = nirspec_centers_manual
             elif instrument == 'MIRI':
                 miri_centers = datahandler_hh26.centers
-                # only take S(1) to S(5) for rotation diagram fitting 
+                # only take (0,0) S(1) to (0,0) S(5) for rotation diagram fitting for MIRI 
                 datahandler_hh26.centers = {key:val for key, val in miri_centers.items() if 'S' in key and int(key[-2]) < 6}
             
             int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='easy',
@@ -120,13 +133,11 @@ def aperture_int_flux(source, instrument_to_use):
             flux_positions[position].append(spectrum[1])
 
             diagram = rd.RotationDiagram(position=position+'_'+instrument, plots=True)
-
             fitparameters, fitstd, N_total, N_total_unc = diagram.fit_rotationdiagram(datahandler_hh26.centers_valid, int_fluxes, int_flux_unc, savestr=position+'_'+instrument)
             rd_Ts[position+'_'+instrument] = fitparameters[1]
             rd_Ns[position+'_'+instrument] = N_total
 
             centers_positions[position].update(datahandler_hh26.centers_valid)
-
     return binned_spec, fluxes_positions, fluxes_unc_positions, blueshifts_positions, sigmas_positions, centers_positions, rd_Ts, rd_Ns
 
 
@@ -227,3 +238,43 @@ def silicate_extinction(source:str, *args, **kwargs):
     print(f'A_k lower limit: {Ak_lower_limit:.2f} mag')
 
     return Ak_lower_limit, Ak_upper_limit
+
+
+def plot_interactive_nirspec(position:str='_onsource'):
+    ''' Make interactive plotly plot of the NIRSpec spectrum. '''
+    import plotly.express as px
+    source = 'HH26'
+    binned_spec = aperture_int_flux(source, 'NIRSpec')[0]
+    wvl = binned_spec[position][0]
+    flux = binned_spec[position][1]
+    lines = get_constants(source)[3]
+    lines = {  
+            '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, '(1,0) S(5)':1.8358, 
+            '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
+            '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+            '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
+            '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
+            '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
+            '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
+            }	
+
+    fig = px.line(x=wvl, y=flux, title=f'{position} NIRSpec spectrum', labels={'x':'Wavelength [micron]', 'y':'Flux [mJy]'})
+    for line, center in lines.items():
+        fig.add_vline(x=center, line_dash='dash', line_color='red', annotation_text=line)
+    fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
+    # fig.show()
+
+def main():
+    import warnings
+    warnings.filterwarnings("ignore")
+
+    plot_interactive_nirspec(position='_nearonsource')
+    plot_interactive_nirspec(position='_offsource')
+    # plot_interactive_nirspec(position='_midsource')
+    plot_interactive_nirspec(position='_onsource')
+    plot_interactive_nirspec(position='_nearoffsource')
+
+        
+if __name__ == '__main__':
+    main()
+    

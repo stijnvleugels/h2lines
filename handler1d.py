@@ -47,7 +47,8 @@ class DataHandling:
                                                         'CED':0.672, 
                                                         'IRAS':0.672, 
                                                         'HH48':0.03}  )            # uncertainty on extinction in K-band for each source; see the same refs
-    knots_v: dict = field(default_factory = lambda: {'(0,0) S(8)':[-1100, -600, -250, 500, 900],
+    knots_v: dict = field(default_factory = lambda: {'(0,0) S(9)':[-1100, -600, -250, 500, 900],
+                                                     '(0,0) S(8)':[-1100, -600, -250, 500, 900],
                                                      '(0,0) S(7)':[-800, -300, 500, 750],
                                                      '(0,0) S(6)':[-800, -450, 500, 700, 1000],
                                                      '(0,0) S(5)':[-800, -500, -300, 200, 550, 800, 1000],
@@ -60,11 +61,16 @@ class DataHandling:
                                                      'Brackett gamma':[-1000, -600, -300, 400, 800],
                                                      'Na I doublet1':[-1000, -600, -300, 800, 1000],
                                                      'Na I doublet2':[-1000, -600, 400, 800],
+                                                     '(1,0) S(0)':[-1000, -600, -300, 400, 800],
                                                      '(1,0) S(1)':[-1000, -600, -300, 400, 800],
                                                      '(1,0) S(2)':[-1000, -600, -400, 400, 800],
                                                      '(1,0) S(3)':[-1000, -600, -400, 400, 800],
                                                      '(1,0) S(4)':[-1000, -600, -400, 400, 800],
                                                      '(1,0) S(5)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) O(2)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) O(3)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) O(4)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) O(5)':[-1000, -600, -400, 400, 800],
                                                       } ) # knots for the continuum spline fit
 
         
@@ -261,8 +267,8 @@ class DataHandling:
         # ax.set_ylabel('Flux (mJy)')
         # ax.legend()
         # plt.tight_layout()
-        # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
-        # # plt.show()
+        # # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
+        # plt.show()
         # plt.clf()
  
         blueshift = fitparameters[1] # km/s

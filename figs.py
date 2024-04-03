@@ -21,6 +21,50 @@ def set_defaults():
     # set default legend font size
     mpl.rcParams['legend.fontsize'] = 12
 
+def standard_layout(fig, ax, img, lim_range = (-2, 4),
+                    cbar_label='Empty',
+                    cbar_kwargs={'orientation':'vertical', 'pad':0.05, 'aspect':20, 'shrink':0.6, 'location':'right'},
+                    grid_kwargs={'color':'white', 'linestyle':'--', 'alpha':0.2},
+                    ):
+    ''' Set standard layout for all figures: 
+        - add source scatterpoint at (0,0)
+        - custom colorbar, on the right of the image, slightly shrunk and padded
+        - black background color (NaNs) with white grid
+        - axis RA and Dec offset [arcsec] 
+        - ticks every 1 arcsec labels
+        - limits
+
+        Input:
+        `fig`: plt.figure object,
+        `ax`: plt.axis object,
+        `img`: output of ax.imshow(),
+        `lim_range`: tuple with min and max range for both axes,
+        `cbar_label`: label for colorbar,
+        `cbar_kwargs`: dictionary with keyword arguments for colorbar,
+        `grid_kwargs`: dictionary with keyword arguments for grid. \\
+        Output:
+        `fig`: plt.figure object,
+        `ax`: plt.axis object.
+    '''
+
+    ax.scatter(0,0, color='white', marker='o', label='Source', s=200, edgecolors='black')
+
+    cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
+    cbar.ax.tick_params(labelsize=12)
+    cbar.set_label(cbar_label, fontsize=16)
+
+    ax.set_facecolor('black')
+    ax.grid(color='white', linestyle='--', alpha=0.4)
+    ax.set_xlabel('RA offset [arcsec]')
+    ax.set_ylabel('Dec offset [arcsec]')
+
+    ax.set_xticks(np.arange(lim_range[0], lim_range[1]+1, 1))
+    ax.set_yticks(np.arange(lim_range[0], lim_range[1]+1, 1))
+    ax.set_xlim(lim_range[1]+0.1, lim_range[0]-0.1)
+    ax.set_ylim(lim_range[0]-0.1, lim_range[1]+0.1)
+
+    return fig, ax
+
 ########################
 ### Aperture figures ###
 ########################
@@ -58,64 +102,28 @@ def HH26_S2_map(paper_fig_dir:str, dict_maps_miri:dict):
     S2_ra_offset, S2_dec_offset = get_offset(S2_coords, 'HH26')
 
     fig, ax = plt.subplots(1, 1, figsize=(8, 8))
-
     img = ax.imshow(S2_img, origin='lower', cmap='Reds', extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], vmin=0, vmax=5.5)
-    ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
     # ax.contour(S2_img, levels=[2.5, 4], alpha=1, extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], colors='white', linewidths=2)	
-
-    cbar = plt.colorbar(img, ax=ax, orientation='horizontal', pad=0.05, aspect=20, shrink=0.6, ticks=[0, 1, 2, 3, 4, 5], location='top')
-    cbar.ax.tick_params(labelsize=12)
-    cbar.set_label('Flux [$10^{-16}$ erg/s/cm$^2$]', fontsize=16)
-
-    ax.set_facecolor('black')
-    ax.grid(color='white', linestyle='--', alpha=0.2)
-    ax.set_xlabel('RA offset [arcsec]')
-    ax.set_ylabel('Dec offset [arcsec]')
-    ax.legend(loc='upper right')
-
-    ax.set_xticks(np.arange(-2, 5, 2))
-    ax.set_yticks(np.arange(-2, 5, 2))
-    ax.set_yticklabels(ax.get_yticks())
-    ax.set_xticklabels(ax.get_xticks())
-    ax.set_xlim(4.1, -2.1)
-    ax.set_ylim(-2.1, 5.1)
-
+    fig, ax = standard_layout(fig, ax, img, cbar_label='Flux [$10^{-16}$ erg/s/cm$^2$]')
     # plt.savefig(f'{paper_fig_dir}HH26_S2.png', dpi=1000, bbox_inches='tight')
     plt.show()
 
-def HH26_Sx_map(paper_fig_dir:str, dict_maps_miri:dict):
-    ''' Make figure of S(x) map with source position marked. Bunch of custom settings to make it look nice. '''
+def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
+    ''' Make figure of blueshift maps with source position marked. Bunch of custom settings to make it look nice. '''
 
     for lineflux_map in dict_maps_miri['HH26']['blueshifts'].keys():
-        Sx_img = dict_maps_miri['HH26']['blueshifts'][lineflux_map]
-        Sx_coords = dict_maps_miri['HH26']['coordinates'][lineflux_map].item()
+        Sx_blueshift_img = dict_maps_miri['HH26']['blueshifts'][lineflux_map]
+        Sx_coords = dict_maps_miri['HH26']['coordinates'][lineflux_map]
         Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
 
         fig, ax = plt.subplots(1, 1, figsize=(8, 8))
-        img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()], vmin=-90, vmax=90)
-        ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
+        img = ax.imshow(Sx_blueshift_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()], vmin=-90, vmax=90)
         # ax.contour(S2_img, levels=[2.5, 4], alpha=1, extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], colors='white', linewidths=2)	
-
-        cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
-        cbar.ax.tick_params(labelsize=12)
-        cbar.set_label('Redshift [km/s]', fontsize=16)
-
-        ax.set_facecolor('black')
-        ax.grid(color='white', linestyle='--', alpha=0.2)
-        ax.set_xlabel('RA offset [arcsec]')
-        ax.set_ylabel('Dec offset [arcsec]')
+        fig, ax = standard_layout(fig, ax, img, cbar_label='Velocity [km/s]')
+        ax.legend()
         ax.set_title(f'{lineflux_map}')
-        ax.legend(loc='upper right')
-
-        ax.set_xticks(np.arange(-2, 5, 2))
-        ax.set_yticks(np.arange(-2, 5, 2))
-        ax.set_yticklabels(ax.get_yticks())
-        ax.set_xticklabels(ax.get_xticks())
-        ax.set_xlim(4.1, -2.1)
-        ax.set_ylim(-2.1, 5.1)
-
         plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}.png', dpi=200, bbox_inches='tight')
-        plt.show()
+        # plt.show()
 
 def T_map(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of temperature map S(1)-S(5) '''
@@ -130,20 +138,7 @@ def T_map(paper_fig_dir:str, dict_maps_miri:dict):
     img = ax.imshow(t_map, origin='lower', cmap='Reds', extent=[t_ra_offset.max(), t_ra_offset.min(), t_dec_offset.min(), t_dec_offset.max()], vmin=350, vmax=625)
     ax.contour(S2_map, alpha=1, levels=[np.nanmax(S2_map)/20], extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], 
                colors='white', linewidths=2, label='S(5) contour')
-    ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
-
-    cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, ticks=[400, 500, 600], location='right')
-    cbar.ax.tick_params(labelsize=12)
-    cbar.set_label('Temperature [K]', fontsize=16)
-    ax.set_facecolor('black')
-    ax.grid(color='white', linestyle='--', alpha=0.2)
-    ax.set_xlabel('RA offset [arcsec]')
-    ax.set_ylabel('Dec offset [arcsec]')
-
-    ax.set_xticks(np.arange(-2, 5, 2))
-    ax.set_yticks(np.arange(-2, 5, 2))
-    ax.set_xlim(4.1, -2.1)
-    ax.set_ylim(-2.1, 4.1)
+    fig, ax = standard_layout(fig, ax, img, cbar_label='Temperature [K]')
 
     # add contour label to legend and add legend to plot
     contour_handle = mpl.lines.Line2D([0], [0], color='white', label='S(5) contour')
@@ -166,27 +161,13 @@ def fig_large_T_map(paper_fig_dir:str, dict_maps_miri:dict):
     img = ax.imshow(t_map, origin='lower', cmap='Reds', extent=[t_ra_offset.max(), t_ra_offset.min(), t_dec_offset.min(), t_dec_offset.max()], vmin=400, vmax=750)
     ax.contour(S2_map, alpha=1, levels=[np.nanmax(S2_map)/3], extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], 
                colors='white', linewidths=2, label='S(2) contour')
-    ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
-
-    cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, ticks=[400, 500, 600, 700, 800], location='right')
-    cbar.ax.tick_params(labelsize=12)
-    cbar.set_label('Temperature [K]', fontsize=16)
-    ax.set_facecolor('black')
-    ax.grid(color='white', linestyle='--', alpha=0.2)
-    ax.set_xlabel('RA offset [arcsec]')
-    ax.set_ylabel('Dec offset [arcsec]')
-
-    ax.set_xticks(np.arange(-2, 5, 2))
-    ax.set_yticks(np.arange(-2, 5, 2))
-    ax.set_xlim(4.1, -2.1)
-    ax.set_ylim(-2.1, 4.1)
+    fig, ax = standard_layout(fig, ax, img, cbar_label='Temperature [K]')
 
     # add contour label to legend and add legend to plot
     contour_handle = mpl.lines.Line2D([0], [0], color='white', label='S(5) contour')
     handles, labels = ax.get_legend_handles_labels()
     handles.append(contour_handle)
     ax.legend(handles=handles, loc='upper right')
-
     plt.savefig(f'{paper_fig_dir}HH26_T2.png', bbox_inches='tight', dpi=200)
 
 def fig_N_map(paper_fig_dir:str, dict_maps_miri:dict):
@@ -202,20 +183,7 @@ def fig_N_map(paper_fig_dir:str, dict_maps_miri:dict):
     img = ax.imshow(t_map, origin='lower', cmap='Blues', extent=[t_ra_offset.max(), t_ra_offset.min(), t_dec_offset.min(), t_dec_offset.max()])
     ax.contour(S2_map, levels=[np.nanmax(S2_map)/20], alpha=1, extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], 
                colors='white', linewidths=2)
-    ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
-
-    cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
-    cbar.ax.tick_params(labelsize=12)
-    cbar.set_label('Column density [$10^{19}$ cm$^{-2}$]', fontsize=16)
-    ax.set_facecolor('black')
-    ax.grid(color='white', linestyle='--', alpha=0.2)
-    ax.set_xlabel('RA offset [arcsec]')
-    ax.set_ylabel('Dec offset [arcsec]')
-
-    ax.set_xticks(np.arange(-2, 5, 2))
-    ax.set_yticks(np.arange(-2, 5, 2))
-    ax.set_xlim(4.1, -2.1)
-    ax.set_ylim(-2.1, 4.1)
+    fig, ax = standard_layout(fig, ax, img, cbar_label='Column density [$10^{19}$ cm$^{-2}$]')
 
     # add contour label to legend and add legend to plot
     contour_handle = mpl.lines.Line2D([0], [0], color='white', label='S(5) contour')
@@ -225,7 +193,7 @@ def fig_N_map(paper_fig_dir:str, dict_maps_miri:dict):
 
     plt.savefig(f'{paper_fig_dir}HH26_N.png', bbox_inches='tight', dpi=1000)
 
-def nirspec_map(paper_fig_dir:str, dict_maps_nirspec:dict):
+def nirspec_lineflux_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ''' Make figure of NIRSpec map. '''
 
     for lineflux_map in dict_maps_nirspec['HH26']['linefluxes'].keys():
@@ -237,27 +205,28 @@ def nirspec_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         fig, ax = plt.subplots(1, 1, figsize=(8, 8))
         img = ax.imshow(Sx_img, origin='lower', cmap='Reds', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()],
                         vmin=0, vmax=np.nanpercentile(Sx_img, 90))
-        ax.scatter(0,0, color='white', marker='o', label='Source', s=200)
-
-        cbar = plt.colorbar(img, ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
-        cbar.ax.tick_params(labelsize=12)
-        cbar.set_label('Line flux [$10^{-14}$ erg/s/cm$^2$]', fontsize=16)
-
-        ax.set_facecolor('black')
-        ax.grid(color='white', linestyle='--', alpha=0.2)
-        ax.set_xlabel('RA offset [arcsec]')
-        ax.set_ylabel('Dec offset [arcsec]')
-        ax.set_title(f'{lineflux_map}')
+        fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Line flux [$10^{-14}$ erg/s/cm$^2$]')
         ax.legend(loc='upper right')
-
-        ax.set_xticks(np.arange(-1, 2.1, 0.5))
-        ax.set_yticks(np.arange(-1, 2.1, 0.5))
-        ax.set_yticklabels(ax.get_yticks())
-        ax.set_xticklabels(ax.get_xticks())
-        ax.set_xlim(2, -1)
-        ax.set_ylim(-1, 2)
-
+        ax.set_title(f'{lineflux_map}')
         plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
+        # plt.show()
+
+def nirspec_velocity_map(paper_fig_dir:str, dict_maps_nirspec:dict):
+    ''' Make figure of NIRSpec map. '''
+
+    for line in dict_maps_nirspec['HH26']['blueshifts'].keys():
+        Sx_img = dict_maps_nirspec['HH26']['blueshifts'][line]
+        Sx_img[Sx_img==0] = np.nan
+        Sx_coords = dict_maps_nirspec['HH26']['coordinates'][line]
+        Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
+
+        fig, ax = plt.subplots(1, 1, figsize=(8, 8))
+        img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()],
+                        vmin=-120, vmax=120)
+        fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Velocity [km/s]')
+        ax.legend(loc='upper right')
+        ax.set_title(f'{line}')
+        plt.savefig(f'{paper_fig_dir}HH26_{line}_v_nirspec.png', dpi=200, bbox_inches='tight')
         # plt.show()
 
 def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
@@ -279,16 +248,36 @@ def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plo
         plt.savefig(f'{paper_fig_dir}HH26_vacross.png', dpi=300, bbox_inches='tight')
         plt.show()
 
+def velocity_along_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
+    ''' Make figure of jet axis distance vs radial velocity. '''
+    colors = plt.cm.viridis(np.linspace(0.3,1,len(lines_to_plot)))
+    markers = ['^', 's', '^', 'v', 'd', 'p', '^']
+
+    fig, ax = plt.subplots(figsize=(8,6))
+    for i,line in enumerate(lines_to_plot):
+        color = colors[i]
+        marker = markers[i%6]
+        ax = bm.plot_v_along(dict_maps_miri, line, color, marker, ax)
+    if ax is not None:
+        # cbar = plt.colorbar(plt.cm.ScalarMappable(cmap='viridis', norm=mpl.colors.Normalize(vmin=0.3, vmax=1)), ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
+        # cbar.set_label(r'$E_u$ [K]')
+        ax.set_xlabel('Distance from source [au]')
+        ax.set_ylabel('Velocity [km/s]')
+        plt.savefig(f'{paper_fig_dir}HH26_valong.png', dpi=300, bbox_inches='tight')
+        plt.show()
+
 def main():
     paper_fig_dir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/'
+    warnings.filterwarnings('ignore')
     set_defaults()
 
-    # ap_spec_overview('HH26')
-    warnings.filterwarnings('ignore')
     dict_maps_miri, dict_maps_nirspec, source_coords = map_to_var('HH26')
     # HH26_S2_map(paper_fig_dir, dict_maps_miri)
-    nirspec_map(paper_fig_dir, dict_maps_nirspec)
+    HH26_blueshift_maps(paper_fig_dir, dict_maps_miri)
     # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri)
+    # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
+
+    # velocity_along_jetaxis(paper_fig_dir, dict_maps_nirspec, lines_to_plot=['(1,0) S(1)'])
 
 if __name__ == '__main__':
     main()

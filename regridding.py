@@ -534,9 +534,12 @@ def read_stored_maps(source:str) -> tuple[dict, dict]:
         npzfile = np.load(file, allow_pickle=True)
         
         for key in npzfile.files:
-            dict_maps_miri[source][property_name][key] = npzfile[key]
-            # set 0 values to nan so that bgcolor can be set to black
-            dict_maps_miri[source][property_name][key][dict_maps_miri[source][property_name][key] == 0] = np.nan
+            if property_name == 'coordinates':
+                dict_maps_miri[source][property_name][key] = npzfile[key].item()
+            else:
+                dict_maps_miri[source][property_name][key] = npzfile[key]
+                # set 0 values to nan so that bgcolor can be set to black
+                dict_maps_miri[source][property_name][key][dict_maps_miri[source][property_name][key] == 0] = np.nan
 
     # add nirspec maps to dict
     properties = ['linefluxes', 'linefluxes_unc', 'blueshifts', 'sigmas', 'coordinates']
@@ -599,15 +602,19 @@ def shift_to_sys_v(blueshifts, inclination:float=0):
     import blueshiftmanipulation as bm
     system_v = bm.BlueShifts.get_systematic_velocity()
     blueshifts -= system_v
-    blueshifts /= np.sin(np.radians(inclination))
+    blueshifts /= np.cos(np.radians(inclination)) 
     return blueshifts
 
 def map_to_var(source:str) -> tuple[dict, dict, tuple]:
-    ''' Run utility functions to read the stored map data and save it in variables. Return dict of MIRI and NIRSPEC maps and source coordinates in degrees. '''
+    ''' Run utility functions to read the stored map data and save it in variables. 
+        Utility functions get source coordinates, shift blueshift to v in the rest frame
+        Return dict of MIRI and NIRSPEC maps and source coordinates in degrees. '''
     dict_maps_miri, dict_maps_nirspec = read_stored_maps(source=source)
     source_coords = get_source_coords(source)
     for source in dict_maps_miri.keys():
         if source == 'HH26':
             for key in dict_maps_miri[source]['blueshifts'].keys():
                 dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key], inclination=40)
+            for key in dict_maps_nirspec[source]['blueshifts'].keys():
+                dict_maps_nirspec[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_nirspec[source]['blueshifts'][key], inclination=40)
     return dict_maps_miri, dict_maps_nirspec, source_coords
