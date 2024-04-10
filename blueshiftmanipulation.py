@@ -209,13 +209,16 @@ def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, a
             continue
         median_vrads[across_jet_idx] = np.median(vrads_valid)
     
-    poly = np.polyfit(axis_dists, median_vrads, 2, )
+    # poly = np.polyfit(axis_dists, median_vrads, 2, )
+    parabola_mask = (axis_dists > -300) & (axis_dists < 250) # plot parabola fit near the jet axis
+    poly = np.polyfit(axis_dists[parabola_mask], median_vrads[parabola_mask], 2,)
     
     if ax is not None:
         if np.isnan(poly).any():
             return ax
-        ax.scatter(axis_dists[::-1], median_vrads, **ax_kwargs_scat)
-        ax.plot(axis_dists[::-1], np.polyval(poly, axis_dists), **ax_kwargs_line)
+        ax.scatter(axis_dists, median_vrads, **ax_kwargs_scat)
+        # ax.plot(axis_dists,median_vrads, **ax_kwargs_line)
+        ax.plot(axis_dists[parabola_mask], np.polyval(poly, axis_dists[parabola_mask]), **ax_kwargs_line)
         return ax
     
 def across_jet_params(line):
@@ -243,8 +246,8 @@ def plot_median_v_across(dict_maps_miri:dict, line:str,
     jet_angle, jet_length, jet_width = across_jet_params(line).values()
     blueshift_map = dict_maps_miri['HH26']['blueshifts'][line]
     
-    ra = dict_maps_miri['HH26']['coordinates'][line].item()['ra'][0,:]
-    dec = dict_maps_miri['HH26']['coordinates'][line].item()['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
+    ra = dict_maps_miri['HH26']['coordinates'][line]['ra'][0,:]
+    dec = dict_maps_miri['HH26']['coordinates'][line]['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
     source_pixel = get_source_pixel('HH26', (ra, dec))
 
     # convert axis to au instead of arcsec

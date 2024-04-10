@@ -21,57 +21,44 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
+        annuluscoords_dict = {  "_onsource":"5h46m03.631s -0d14m49.521s", 
+                                "_offsource":"5h46m03.707s -0d14m48.354s",
+                                "_midsource":"5h46m03.675s -0d14m48.800s",
+                                "_nearonsource":"5h46m03.658s -0d14m49.000s",	
+                                "_nearoffsource":"5h46m03.684s -0d14m48.700s",
+                                # "_southofknot":"5h46m03.707s -0d14m48.846s",
+                                # "_northofknot":"5h46m03.707s -0d14m48.000s",
+                                # "_eastofknot":"5h46m03.660s -0d14m48.354s",
+                                # "_westofknot":"5h46m03.740s -0d14m48.354s",
+                                # "_southwestofknot":"5h46m03.740s -0d14m48.846s",
+                                # "_northeastofknot":"5h46m03.660s -0d14m48.000s",
+                                # "_northwestofknot":"5h46m03.740s -0d14m48.000s",
+                            } 
     elif source == 'IRAS':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_IRAS'
         nir_dir = '' # no NIRSpec data for IRAS
-    elif source == 'CED':
-        miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_CED'
-        nir_dir = ''
-    else:
-        raise ValueError('source not recognized')
-
-    if source == 'HH26':
-        annuluscoords_dict = { "_onsource":"5h46m03.631s -0d14m49.521s", 
-                            "_offsource":"5h46m03.707s -0d14m48.354s",
-                            "_midsource":"5h46m03.675s -0d14m48.800s",
-                            "_nearonsource":"5h46m03.658s -0d14m49.000s",	
-                            "_nearoffsource":"5h46m03.684s -0d14m48.700s",
-                            # "_southofknot":"5h46m03.707s -0d14m48.846s",
-                            # "_northofknot":"5h46m03.707s -0d14m48.000s",
-                            # "_eastofknot":"5h46m03.660s -0d14m48.354s",
-                            # "_westofknot":"5h46m03.740s -0d14m48.354s",
-                            # "_southwestofknot":"5h46m03.740s -0d14m48.846s",
-                            # "_northeastofknot":"5h46m03.660s -0d14m48.000s",
-                            # "_northwestofknot":"5h46m03.740s -0d14m48.000s",
-                            } 
-    elif source == 'IRAS':
         annuluscoords_dict = {"_onsource":"15h43m02.23s -34d09m07.0s",
          } # determined in carta by me, cannot find a proper knot in the image, literature mentions a bunch all over with different lines (CORINOS paper)
     elif source == 'CED':
+        miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_CED'
+        nir_dir = ''
         annuluscoords_dict = {"_onsource":"11h06m46.31s -77d22m32.8s",
          } # determined in carta by me
     else:
-        raise ValueError('source not recognized')
-    
-    nirspec_centers_manual = {  
-                            '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, '(1,0) S(5)':1.8358, 
-                            '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
-                            '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
-                            '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
-                            '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
-                            '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
-                            '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
-                            }	
+        raise ValueError(f'source {source} not recognized')
 
     nirspec_centers_manual = {  
-                                # 'Na I doublet1':2.206242, 
-                                # 'Na I doublet2':2.208969, 
-                                # 'Brackett gamma':2.16612, 
-                                '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
-                                # '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
-                                # '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
-                                # '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
-                                }
+                            #    '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, 
+                               '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
+                            #    '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+                            #    '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
+                            #    '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
+                            #    '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
+                            #    '(0,0) S(9)':4.6947, '(0,0) S(8)':5.0529,
+                            #    'Na I doublet1':2.206242, 
+                            #    'Na I doublet2':2.208969, 
+                            #    'Brackett gamma':2.16612, 
+                            }
     
     return miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual
 
@@ -269,10 +256,9 @@ def main():
     warnings.filterwarnings("ignore")
 
     plot_interactive_nirspec(position='_nearonsource')
-    plot_interactive_nirspec(position='_offsource')
-    # plot_interactive_nirspec(position='_midsource')
-    plot_interactive_nirspec(position='_onsource')
-    plot_interactive_nirspec(position='_nearoffsource')
+    # plot_interactive_nirspec(position='_offsource')
+    # plot_interactive_nirspec(position='_onsource')
+    # plot_interactive_nirspec(position='_nearoffsource')
 
         
 if __name__ == '__main__':

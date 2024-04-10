@@ -3,6 +3,7 @@
 '''
 
 
+import sys
 from astropy.io import fits
 import numpy as np
 from numpy import mean, ndarray
@@ -103,7 +104,7 @@ class Maps:
         for xpixel in range(intensity_map_shape[0]):
             for ypixel in range(intensity_map_shape[1]):
 
-                plots = True
+                plots = False
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -385,7 +386,6 @@ class Regridding(Maps):
         '''
 
         self.get_lowres_properties() # get the reference grid and kernel
-
         convolved_maps = {}
         for map in self.map_to_regrid:
             property_conv = {}
@@ -398,7 +398,7 @@ class Regridding(Maps):
                     convolved = convolve2d(property, kernel, mode='same') # convolve with cropped kernel
                 property_conv[transition] = convolved
             convolved_maps[map] = property_conv
-    
+
         self.convolved_maps = convolved_maps
 
     def regrid(self) -> dict:
@@ -434,17 +434,24 @@ class Regridding(Maps):
         return all_regridded_maps
     
     def get_relevant_pixels(self, linefluxes_dict, linefluxes_unc_dict) -> tuple[dict, dict]:
-        ''' Due to smoothing, some pixels are not 0 anymore, but very close to 0. 
+        ''' Due to smoothing post-line-detections, some pixels are not 0 anymore, but very close to 0. 
             Approximately filter out the pixels where we do not detect a line but we do have a non-zero value. 
+            Either assume S(4) is line with limited spatial extent/detections (if used for the T map), or use the median of the linefluxes.
         '''
 
         # take only the pixels with 
-
-        for transition, intensity_map in linefluxes_dict.items():
-            if transition not in self.lowest_res_transitions: # lowest res transition is not convolved
-                intensity_map[intensity_map == 0] = np.nan # make sure that non-detections are not counted for the mean
-                intensity_map[intensity_map < np.nanmedian(intensity_map)] = 0
-                linefluxes_unc_dict[transition][intensity_map == 0] = 0
+        if '(0,0) S(4)' in linefluxes_dict.keys():
+            mask_to_detections = linefluxes_dict['(0,0) S(4)'] > 1e-16
+            for transition, intensity_map in linefluxes_dict.items():
+                if transition not in self.lowest_res_transitions:
+                    intensity_map[~mask_to_detections] = 0
+                    linefluxes_unc_dict[transition][~mask_to_detections] = 0
+        else:
+            for transition, intensity_map in linefluxes_dict.items():
+                if transition not in self.lowest_res_transitions: # lowest res transition is not convolved
+                    intensity_map[intensity_map == 0] = np.nan # make sure that non-detections are not counted for the mean
+                    intensity_map[intensity_map < np.nanmedian(intensity_map)] = 0
+                    linefluxes_unc_dict[transition][intensity_map == 0] = 0
 
         return linefluxes_dict, linefluxes_unc_dict
     
