@@ -54,6 +54,21 @@ class RotationDiagram:
 
         return all_transition_properties_arr
     
+    def set_OP_identifier(self, centers:dict):
+        ''' Set the ortho-para identifier for the molecule. Only works for hydrogen, which has S(even) = ortho and S(odd) = para.
+            Ortho is set to +1, para to -1.
+        '''
+        OP_identifier = np.ones((len(centers.keys())))
+        for i, transition in enumerate(centers.keys()):
+            if int(transition[-2]) % 2 == 0: # even J is para
+                OP_identifier[i] = -1
+            elif int(transition[-2]) % 2 == 1: # odd J is ortho
+                OP_identifier[i] = +1
+            else:
+                raise ValueError(f'Transition {transition} not recognized')
+
+        self.OP_identifier = OP_identifier
+    
     @staticmethod
     def get_partitionfunction(molecule_number:int, isotopologue_number:int, T:float) -> float:
         ''' Find the value of the partition function for some species and temperature.
@@ -107,6 +122,10 @@ class RotationDiagram:
     def Boltzmann(E, C, T):
         ''' Boltzmann distribution to fit to the rotation diagram; returns ln(N_u / g_u) ''' 
         return C - E*u.erg / (c.k_B * T*u.K) 
+
+    def Boltzmann_OPR(self, E, C, T, OPR):
+        ''' Boltzmann distribution to fit to the rotation diagram; returns ln(N_u / g_u) ''' 
+        return C + OPR*self.OP_identifier - E*u.erg / (c.k_B * T*u.K) 
     
     def Boltzmann_sigma(self, E, T, C_unc, T_unc):
         ''' Uncertainty on ln(N_u/g_u), given the uncertainties on the fit parameters. '''
@@ -139,6 +158,7 @@ class RotationDiagram:
         transition_properties = self.get_transition_properties(centers)
         E_upper = []
         Nu_gu_transitions = [] ; Nu_gu_transitions_unc = []
+        self.set_OP_identifier(centers)           
 
         if self.plots:
             fig, ax = plt.subplots(figsize = (8,6))
@@ -162,40 +182,42 @@ class RotationDiagram:
             
         # convert to arrays, remove failed fits
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
+        self.OP_identifier = self.OP_identifier[permitted]
         E_upper = np.array(E_upper)
         Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
 
-        # Perform Boltzmann fit to the points)
-        fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
-                                              sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                              p0=[200,2000], bounds = ([0,0],[+np.inf,5000])) 
+        # Perform Boltzmann fit to the points
+        # fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
+        #                                       sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+        #                                       p0=[200,2000], bounds = ([0,0],[+np.inf,5000]))
+        fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
+                                        sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+                                        p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,5000,0]))  
         fitstd = np.sqrt(np.diag(covariance))
         
         if fitparameters[1] > 4900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
-           fitparameters = (0, 0) ; fitstd = (0, 0)
+           fitparameters = (0, 0, 0) ; fitstd = (0, 0, 0)
         
         try:
-            N_total, N_total_unc = self.C_convert(*fitparameters, fitstd[0]) # convert constant C to a column density
+            N_total, N_total_unc = self.C_convert(fitparameters[0], fitparameters[1], fitstd[0]) # convert constant C to a column density
         except: # T too high to get partition function
             # print('T too high to get partition function; setting N_total to 0')
             N_total, N_total_unc = 0,0
 
-        fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
-        fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
-        boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
-
         if self.plots:
+            # fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
+            # fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
+            fit_E = E_upper[permitted]
+            fit_Nu_gu = self.Boltzmann_OPR(fit_E, *fitparameters)
+            boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
             ax.set_title(f'Rotation diagram for {self.position}')
             ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
-            # ax.fill_between(fit_E / 1.38e-16, fit_Nu_gu-boltzmann_sigma, fit_Nu_gu+boltzmann_sigma, color='grey', alpha=0.5, label='boltzmann uncertainty')
-            # ax.set_xlim(np.min(E_upper[permitted])-0.5e-13,np.max(E_upper[permitted])+0.5e-13)
-            # ax.set_ylim(np.min(Nu_gu_transitions[permitted])-0.2,np.max(Nu_gu_transitions[permitted])+0.2)
             ax.set_xlabel('Energy of upper level (K)')
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
-            ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
+            ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2\nOPR={np.exp(fitparameters[2])*3:.3f} +/- {np.exp(fitparameters[2])*3*fitstd[2]*3:.3f}', transform=ax.transAxes, ha='left', va='bottom')
             ax.legend()
             fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=500)
-            # plt.show()
-            plt.clf()
+            plt.show()
+            # plt.clf()
 
         return fitparameters, fitstd, N_total, N_total_unc

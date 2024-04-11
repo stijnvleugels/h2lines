@@ -251,10 +251,23 @@ def plot_interactive_nirspec(position:str='_onsource'):
     fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
     # fig.show()
 
+def plot_miri_spectrum(source:str, position:str='_onsource'):
+    ''' Plot the MIRI spectrum. '''
+    binned_spec = aperture_int_flux(source, 'MIRI')[0]
+    wvl = binned_spec[position][0]
+    flux = binned_spec[position][1]
+    fig, ax = plt.subplots(1, 1, figsize=(12, 6))
+    ax.step(wvl, flux, where='mid')
+    ax.set_title(f'{position} MIRI spectrum')
+    ax.set_xlabel('Wavelength [micron]')
+    ax.set_ylabel('Flux [mJy]')
+    plt.show()
+
 def main():
     import warnings
     warnings.filterwarnings("ignore")
 
+    # plot_miri_spectrum('HH26', position='_onsource')
     plot_interactive_nirspec(position='_nearonsource')
     # plot_interactive_nirspec(position='_offsource')
     # plot_interactive_nirspec(position='_onsource')

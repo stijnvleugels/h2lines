@@ -326,7 +326,6 @@ def main():
     # HH26_blueshift_maps(paper_fig_dir, dict_maps_miri)
     velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
     velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
-    # velocity_along_jetaxis(paper_fig_dir, dict_maps_nirspec, lines_to_plot=['(1,0) S(1)'])
 
 if __name__ == '__main__':
     main()
