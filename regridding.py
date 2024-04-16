@@ -609,7 +609,7 @@ def shift_to_sys_v(blueshifts, inclination:float=0):
     import blueshiftmanipulation as bm
     system_v = bm.BlueShifts.get_systematic_velocity()
     blueshifts -= system_v
-    blueshifts /= np.cos(np.radians(inclination)) 
+    blueshifts /= np.sin(np.radians(inclination)) 
     return blueshifts
 
 def map_to_var(source:str) -> tuple[dict, dict, tuple]:

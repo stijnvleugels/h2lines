@@ -1,5 +1,6 @@
 ''' In this file, we create figures for the paper. Therefore, this code contains a lot of hard-coded values. '''
 
+from hmac import new
 import matplotlib as mpl
 import numpy as np
 import matplotlib.pyplot as plt
@@ -110,6 +111,16 @@ def ap_spec_overview(paper_fig_dir:str) -> None:
 ##### Map figures #####
 #######################
 
+def CO_parabola():
+    jet_angle = 47
+    ra = np.linspace(-10, 10, 100)
+    parabola = 0.2 * ra ** 2
+    parabola_rotated = parabola * np.cos(-np.radians(jet_angle)) + ra * np.sin(-np.radians(jet_angle))
+    new_ra = ra * np.cos(-np.radians(jet_angle)) - parabola * np.sin(-np.radians(jet_angle))
+    parabola_coords = np.array([new_ra, parabola_rotated])
+    
+    return parabola_coords
+
 def HH26_S2_map(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of S(2) map with source position marked. Bunch of custom settings to make it look nice. '''
 
@@ -119,10 +130,13 @@ def HH26_S2_map(paper_fig_dir:str, dict_maps_miri:dict):
 
     fig, ax = plt.subplots(1, 1, figsize=(8, 8))
     img = ax.imshow(S2_img, origin='lower', cmap='Reds', extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], vmin=0, vmax=5.5)
+    CO_parabola_coords = CO_parabola()
+    ax.plot(CO_parabola_coords[0], CO_parabola_coords[1], color='white', linestyle='--', linewidth=2)
     # ax.contour(S2_img, levels=[2.5, 4], alpha=1, extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], colors='white', linewidths=2)	
     fig, ax = standard_layout(fig, ax, img, cbar_label='Flux [$10^{-16}$ erg/s/cm$^2$]')
     # plt.savefig(f'{paper_fig_dir}HH26_S2.png', dpi=1000, bbox_inches='tight')
     plt.show()
+
 
 def HH26_S4_contour(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of S(4) map with source position marked. Bunch of custom settings to make it look nice. '''
@@ -141,6 +155,24 @@ def HH26_S4_contour(paper_fig_dir:str, dict_maps_miri:dict):
     # plt.savefig(f'{paper_fig_dir}HH26_S4.png', dpi=1000, bbox_inches='tight')
     plt.show()
 
+def HH26_lineflux_maps(paper_fig_dir:str, dict_maps_miri:dict):
+    ''' Make figure of lineflux maps with source position marked. Bunch of custom settings to make it look nice. '''
+
+    for lineflux_map in dict_maps_miri['HH26']['linefluxes'].keys():
+        Sx_img = dict_maps_miri['HH26']['linefluxes'][lineflux_map] / 10**(-16)
+        Sx_coords = dict_maps_miri['HH26']['coordinates'][lineflux_map]
+        Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
+
+        fig, ax = plt.subplots(1, 1, figsize=(8, 8))
+        img = ax.imshow(Sx_img, origin='lower', cmap='Reds', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()], vmax=np.nanpercentile(Sx_img, 95))
+        # ax.contour(S2_img, levels=[2.5, 4], alpha=1, extent=[S2_ra_offset.max(), S2_ra_offset.min(), S2_dec_offset.min(), S2_dec_offset.max()], colors='white', linewidths=2)	
+        fig, ax = standard_layout(fig, ax, img, cbar_label=r'Flux [$10^{-16}$ erg/s/cm$^2]')
+        ax.legend()
+        ax.set_title(f'{lineflux_map}')
+        # plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}.png', dpi=200, bbox_inches='tight')
+        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_lineflux.pdf', bbox_inches='tight')
+        # plt.show()
+
 def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of blueshift maps with source position marked. Bunch of custom settings to make it look nice. '''
 
@@ -156,6 +188,7 @@ def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
         ax.legend()
         ax.set_title(f'{lineflux_map}')
         plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}.png', dpi=200, bbox_inches='tight')
+        # plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_vel.pdf', bbox_inches='tight')
         # plt.show()
 
 def T_map(paper_fig_dir:str, dict_maps_miri:dict):
@@ -251,7 +284,8 @@ def nirspec_lineflux_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Line flux [$10^{-14}$ erg/s/cm$^2$]')
         ax.legend(loc='upper right')
         ax.set_title(f'{lineflux_map}')
-        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
+        # plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
+        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.pdf', bbox_inches='tight')
         # plt.show()
 
 def nirspec_velocity_map(paper_fig_dir:str, dict_maps_nirspec:dict):
@@ -269,7 +303,8 @@ def nirspec_velocity_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Velocity [km/s]')
         ax.legend(loc='upper right')
         ax.set_title(f'{line}')
-        plt.savefig(f'{paper_fig_dir}HH26_{line}_v_nirspec.png', dpi=200, bbox_inches='tight')
+        # plt.savefig(f'{paper_fig_dir}HH26_{line}_v_nirspec.png', dpi=200, bbox_inches='tight')
+        plt.savefig(f'{paper_fig_dir}HH26_{line}_v_nirspec.pdf', bbox_inches='tight')
         # plt.show()
 
 def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
@@ -285,8 +320,8 @@ def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plo
         ax = bm.plot_median_v_across(dict_maps_miri, line, color, marker, ax)
 
     if ax is not None:
-        ax.set_xlabel('distance from jet [au]')
-        ax.set_ylabel('radial velocity [km/s]')
+        ax.set_xlabel('Distance from jet [au]')
+        ax.set_ylabel('Velocity [km/s]')
         ax.axvline(0, color='black', linestyle='--')
         ax.set_xlim([-700, 500])
         fig = categorical_sequential_colorbar(fig, lines_to_plot, cmap)
@@ -320,12 +355,15 @@ def main():
     set_defaults()
 
     dict_maps_miri, dict_maps_nirspec, source_coords = map_to_var('HH26')
-    # HH26_S2_map(paper_fig_dir, dict_maps_miri)
+    HH26_S2_map(paper_fig_dir, dict_maps_miri)
     # T_map(paper_fig_dir, dict_maps_miri)
     # HH26_S4_contour(paper_fig_dir, dict_maps_miri)
     # HH26_blueshift_maps(paper_fig_dir, dict_maps_miri)
-    velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
-    velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
+    # HH26_lineflux_maps(paper_fig_dir, dict_maps_miri)
+    # nirspec_lineflux_map(paper_fig_dir, dict_maps_nirspec)
+    # nirspec_velocity_map(paper_fig_dir, dict_maps_nirspec)
+    # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
+    # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
 
 if __name__ == '__main__':
     main()

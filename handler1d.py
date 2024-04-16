@@ -267,8 +267,7 @@ class DataHandling:
         # ax.set_ylabel('Flux (mJy)')
         # ax.legend()
         # plt.tight_layout()
-        # # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
-        # plt.show()
+        # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
         # plt.clf()
  
         blueshift = fitparameters[1] # km/s

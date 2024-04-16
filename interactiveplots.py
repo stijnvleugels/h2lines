@@ -4,7 +4,7 @@ import plotly.graph_objects as go
 import numpy as np
 import os
 import io
-
+import mapreader as mr
 
 
 class InteractiveHeatmap:
@@ -18,14 +18,11 @@ class InteractiveHeatmap:
                         }
         - `image_path`: path to a folder that contains figures of png format(!) in subfolders of name `/{source_name}/{property}` with filenames `xpixel,ypixel`
                         E.g. folder contains `/source1/temperature/0,0.png` and `/source1/(0,0) S(1)/0,0.png` etc.
-        - `source_coordinates`: dict with list of coordinates of each source and knots in tuples (ra, dec). E.g. 
-                        {'source1': [(ra1, dec1), (ra2, dec2), ...], 'source2': [(...)], ...}
     '''
 
-    def __init__(self, image_path:str, maps:dict, source_coordinates:dict=None) -> None:
+    def __init__(self, image_path:str, maps:dict) -> None:
         self.image_path = image_path
         self.maps = maps
-        self.source_coordinates = source_coordinates
 
     def set_layout_params(self, kwargs_all:dict, kwargs_per_property:dict) -> None:
         ''' Set layout parameters for the figure to an attribute of the class, to be used in `go.Heatmap` and `update_layout`.
@@ -81,23 +78,13 @@ class InteractiveHeatmap:
     
     def add_source_coordinates(self, fig:go.Figure, source_id:str, map_type:str) -> go.Figure:
         ''' Add source coordinates to figure '''
-        if self.source_coordinates is None:
-            return fig
-        
+
         ra = self.maps[source_id]['coordinates'][map_type]['ra'][0,:] # access using .item() because npzfile stores the dict as a numpy array
         dec = self.maps[source_id]['coordinates'][map_type]['dec'][:,0]
 
+        source_pixel = mr.get_source_pixel(source_id, (ra, dec))
         # get source coordinates in pixel coordinates
-        for coord_tuple in self.source_coordinates[source_id]:
-            ra_source, dec_source = coord_tuple
-            # convert to pixel coordinates
-            if ra_source > 180: # ensure ra, dec are between -180 and 180
-                ra_source -= 360
-            if dec_source > 180:
-                dec_source -= 360
-            x = np.argmin(np.abs(ra-ra_source))
-            y = np.argmin(np.abs(dec-dec_source))
-            fig.add_trace(go.Scatter(x=[x], y=[y], mode='markers', marker=dict(color='green', size=10, symbol='x'), text='source or knot', hoverinfo='text'))
+        fig.add_trace(go.Scatter(x=[source_pixel[0]], y=[source_pixel[1]], mode='markers', marker=dict(color='green', size=10, symbol='circle'), text='source', hoverinfo='text'))
         
         # add legend to top left of plot so it doesn't overlap with colorbar
         fig.update_layout(legend=dict(
@@ -106,6 +93,7 @@ class InteractiveHeatmap:
             xanchor="left",
             x=0.01
         ))
+        fig.update_layout(showlegend=True)
 
         return fig
 
@@ -188,7 +176,7 @@ class InteractiveHeatmap:
             zdata = self.maps[source_id][property][map_type]
             fig = self.make_heatmap(zdata, **kwargs_dict['heatmap'])
             fig = self.update_figure_layout(fig, **kwargs_dict['layout'])
-            # fig = self.add_source_coordinates(fig, source_id, map_type)
+            fig = self.add_source_coordinates(fig, source_id, map_type)
 
             # DISCLAIMER; this is the wackiest way to update the coordinates, but setting them directly in the heatmap doesn't work as then it's not possible to find back the right hover image easily.
             # a solution maybe is to set the coordinates and then look for the pixel in the hover_callback using argmin of the difference but that's also inefficient
@@ -200,11 +188,9 @@ class InteractiveHeatmap:
             ra_physical = ra * np.cos(dec/180*np.pi) # convert to physical size
             ra_steps = ra_physical[0,:][::axis_stepsize]
 
-
             # convert to arcsec, and subtract the minimum so that the numbers are just relative
             fig.update_xaxes(tickvals=np.arange(1,zdata.shape[1]+1,axis_stepsize), ticktext=np.round((ra_steps-np.min(ra_steps))*3600,2), tickmode='array', tickangle=45, title='RA offset (arcsec)')
             fig.update_yaxes(tickvals=np.arange(1,zdata.shape[0]+1,axis_stepsize), ticktext=np.round((dec_steps-np.min(dec_steps))*3600,2), tickmode='array', tickangle=45, title='Dec offset (arcsec)')
-
             return fig
         
         return app
@@ -237,6 +223,7 @@ class InteractiveHeatmap:
                 # raise ValueError(f'No folder {self.image_path}/{source_id}/{map_type} found')
             
             if not os.path.exists(im_str): # there is no image for this pixel
+                # raise FileNotFoundError(f'No image found with {im_str}')
                 return False, no_update, no_update
             
             if 'z' in hover_data.keys():

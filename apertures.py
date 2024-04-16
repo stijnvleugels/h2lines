@@ -104,10 +104,12 @@ def aperture_int_flux(source, instrument_to_use):
             datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=False, source=source)
             if instrument == 'NIRSpec':
                 datahandler_hh26.centers = nirspec_centers_manual
+                OPR = True
             elif instrument == 'MIRI':
                 miri_centers = datahandler_hh26.centers
                 # only take (0,0) S(1) to (0,0) S(5) for rotation diagram fitting for MIRI 
                 datahandler_hh26.centers = {key:val for key, val in miri_centers.items() if 'S' in key and int(key[-2]) < 6}
+                OPR = False
             
             int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='easy',
                                                                         wavelengths=spectrum[0],
@@ -120,7 +122,7 @@ def aperture_int_flux(source, instrument_to_use):
             flux_positions[position].append(spectrum[1])
 
             diagram = rd.RotationDiagram(position=position+'_'+instrument, plots=True)
-            fitparameters, fitstd, N_total, N_total_unc = diagram.fit_rotationdiagram(datahandler_hh26.centers_valid, int_fluxes, int_flux_unc, savestr=position+'_'+instrument)
+            fitparameters, fitstd, N_total, N_total_unc = diagram.fit_rotationdiagram(datahandler_hh26.centers_valid, int_fluxes, int_flux_unc, savestr=position+'_'+instrument, OPR=OPR)
             rd_Ts[position+'_'+instrument] = fitparameters[1]
             rd_Ns[position+'_'+instrument] = N_total
 
@@ -267,7 +269,7 @@ def main():
     import warnings
     warnings.filterwarnings("ignore")
 
-    # plot_miri_spectrum('HH26', position='_onsource')
+    plot_miri_spectrum('HH26', position='_onsource')
     plot_interactive_nirspec(position='_nearonsource')
     # plot_interactive_nirspec(position='_offsource')
     # plot_interactive_nirspec(position='_onsource')

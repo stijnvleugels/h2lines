@@ -146,7 +146,7 @@ class RotationDiagram:
         return N, N_unc
     
     @CatchFileNotFoundError
-    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None) -> tuple[np.ndarray, np.ndarray, float, float]:
+    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None, OPR:bool=False) -> tuple[np.ndarray, np.ndarray, float, float]:
         ''' Fit a Boltzmann distribution to the rotation diagram.
             `centers`: the transition names and linecenters (in micron)
             `integrated_fluxes`:  the transition names and integrated fluxes (any unit)
@@ -186,13 +186,16 @@ class RotationDiagram:
         E_upper = np.array(E_upper)
         Nu_gu_transitions = np.array(Nu_gu_transitions) ; Nu_gu_transitions_unc = np.array(Nu_gu_transitions_unc)
 
-        # Perform Boltzmann fit to the points
-        # fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
-        #                                       sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-        #                                       p0=[200,2000], bounds = ([0,0],[+np.inf,5000]))
-        fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
-                                        sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                        p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,5000,0]))  
+        # Perform Boltzmann fit to the points, optionally with OPR
+        if OPR:
+            fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
+                                sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,5000,0]))  
+        else:
+            fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
+                                                sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,5000]))
+
         fitstd = np.sqrt(np.diag(covariance))
         
         if fitparameters[1] > 4900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
@@ -205,18 +208,23 @@ class RotationDiagram:
             N_total, N_total_unc = 0,0
 
         if self.plots:
-            # fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
-            # fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
-            fit_E = E_upper[permitted]
-            fit_Nu_gu = self.Boltzmann_OPR(fit_E, *fitparameters)
+            if OPR:            
+                fit_E = E_upper[permitted]
+                fit_Nu_gu = self.Boltzmann_OPR(fit_E, *fitparameters)
+                ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2\nOPR={np.exp(fitparameters[2])*3:.3f} +/- {np.exp(fitparameters[2])*3*fitstd[2]*3:.3f}', transform=ax.transAxes, ha='left', va='bottom')
+            else:
+                fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
+                fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
+                ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
+
             boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
             ax.set_title(f'Rotation diagram for {self.position}')
             ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
             ax.set_xlabel('Energy of upper level (K)')
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
-            ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2\nOPR={np.exp(fitparameters[2])*3:.3f} +/- {np.exp(fitparameters[2])*3*fitstd[2]*3:.3f}', transform=ax.transAxes, ha='left', va='bottom')
+           
             ax.legend()
-            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=500)
+            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
             plt.show()
             # plt.clf()
 
