@@ -130,7 +130,9 @@ class CubeHandler:
         if self.instrument == 'NIRSpec':
             names = glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))
             radius_scale = 2.0
-            radius_scale = 3.0
+            # radius_scale = 3.0
+            radius_scale = 3.5
+
         elif self.instrument == 'MIRI':
             names = np.sort(glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))).reshape((4,3))[:,::-1].reshape((12))
             radius_scale = 1.5
@@ -154,7 +156,10 @@ class CubeHandler:
                     mask_radius = 0.75/(he['cdelt1']*3600*radius_scale) # mask aperture with constant radius of 0.5 arcsec (MIRI)
                     data_masked[mask_frame_i,~CubeHandler.rmask(mask_frame, mask_radius, xcent-1, ycent)] = np.nan # set everything outside aperture to nan
 
-                spec = np.nansum(data_masked, axis = (1,2))    
+                spec = np.nansum(data_masked, axis = (1,2))  
+                if self.instrument == 'NIRSpec' and i == 0:
+                    spec = spec[wav < 2.9]
+                    wav = wav[wav < 2.9] # because after 3 micron it becomes insanely noisy, while the next detector also has it but with better SNR.
                 dic_cube_allcoords[position][f"ch{i+1}"] = (wav, data, spec)
 
             # dic_cube[f"ch{i+1}"] = (wav, data, spec)
@@ -241,6 +246,7 @@ class CubeHandler:
     def write_1d_to_txt(self, wav, flux, filename):
         ''' Write the 1D spectrum to a txt file '''
         n_wls=np.size(wav)
+        print(f'Writing to txt file... {self.savetxtdir+filename}.txt')
         with open(self.savetxtdir+filename+'.txt', 'w') as f:
             f.write('wl (micron)  Flux (mJy)\n')
             for i in range(n_wls):

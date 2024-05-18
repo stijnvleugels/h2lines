@@ -3,6 +3,7 @@
 '''
 
 
+from platform import system
 import sys
 from astropy.io import fits
 import numpy as np
@@ -606,8 +607,9 @@ def shift_to_sys_v(blueshifts, inclination:float=0):
     ''' Shift blueshifts to systemic velocity. 
         Takes blueshifts in km/s (because this is what system_v has as units), inclination in degrees.
     '''
-    import blueshiftmanipulation as bm
-    system_v = bm.BlueShifts.get_systematic_velocity()
+    # import blueshiftmanipulation as bm
+    # system_v = bm.BlueShifts.get_systematic_velocity()
+    system_v = 9.9 # km/s; from Dutta et al. 2022
     blueshifts -= system_v
     blueshifts /= np.sin(np.radians(inclination)) 
     return blueshifts

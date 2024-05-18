@@ -44,6 +44,7 @@ class DataHandling:
                                                   'IRAS':1.16, 
                                                   'HH48':0.336}  )                 # extinction in K-band for each source; Antoniucci et al. 2008 / Davis et al. 2011 for HH26, Sturm et al. for HH48
     sigma_A_ks: dict = field(default_factory = lambda: {'HH26':0.672, 
+                                                        # 'HH26':0.3,
                                                         'CED':0.672, 
                                                         'IRAS':0.672, 
                                                         'HH48':0.03}  )            # uncertainty on extinction in K-band for each source; see the same refs
@@ -67,10 +68,10 @@ class DataHandling:
                                                      '(1,0) S(3)':[-1000, -600, -400, 400, 800],
                                                      '(1,0) S(4)':[-1000, -600, -400, 400, 800],
                                                      '(1,0) S(5)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) O(2)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) O(3)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) O(4)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) O(5)':[-1000, -600, -400, 400, 800],
+                                                     '(1,0) O(2)':[-1000, -600, -400, 200, 600],
+                                                     '(1,0) O(3)':[-1000, -600, -400, 300, 600],
+                                                     '(1,0) O(4)':[-1000, -600, -400, 300, 600],
+                                                     '(1,0) O(5)':[-1000, -600, -400, 300, 600],
                                                       } ) # knots for the continuum spline fit
 
         
@@ -267,6 +268,7 @@ class DataHandling:
         # ax.set_ylabel('Flux (mJy)')
         # ax.legend()
         # plt.tight_layout()
+        # plt.show()
         # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
         # plt.clf()
  
@@ -351,15 +353,15 @@ class DataHandling:
         contfit = spline(v_region)
         contfit_err = np.std(flux_cont_subtracted, axis=0)
 
-        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        # # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
-        # ax.step(v_region, flux_region, label='spectrum', where='mid')
-        # ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
-        # ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
-        # ax.legend()
-        # ax.set_xlabel('velocity (km/s)')
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
+        ax.step(v_region, flux_region, label='spectrum', where='mid')
+        ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
+        ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
+        ax.legend()
+        ax.set_xlabel('velocity (km/s)')
         # plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
-        # plt.clf()
+        plt.clf()
 
         return contfit, contfit_err
 
@@ -407,7 +409,7 @@ class DataHandling:
 
     @CatchFileNotFoundError
     # @profile
-    def run_get_integrated_flux(self, uncertainty_method='easy', wavelengths:np.ndarray=None, flux:np.ndarray=None) \
+    def run_get_integrated_flux(self, uncertainty_method='easy', wavelengths:np.ndarray=None, flux:np.ndarray=None, spline_order:int=2) \
                             -> tuple[dict[str, u.quantity.Quantity], dict[str, u.quantity.Quantity], dict[str, float], dict[str, float]]:
         ''' Finds the integrated flux for each spectral line as specified by centers by fitting a Gaussian to the line.
             `uncertainty_method`: easy = find the uncertainty in the flux by taking the standard deviation of the flux in a region around the line
@@ -445,7 +447,7 @@ class DataHandling:
             domain = np.abs(velocities) < self.uncertaintywindow_width 
             region_v = velocities[domain] ; region_flux = flux[domain] ; region_extinction_unc = extinction_unc[domain]
 
-            continuumflux, continuumflux_unc = self.get_continuum_splinefit(self.knots_v[transition], region_v, region_flux, spline_order=2, jit_num=100)
+            continuumflux, continuumflux_unc = self.get_continuum_splinefit(self.knots_v[transition], region_v, region_flux, spline_order=spline_order, jit_num=100)
             region_flux -= continuumflux
             
             ### Gaussian fit and integrated flux 

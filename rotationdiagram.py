@@ -190,15 +190,15 @@ class RotationDiagram:
         if OPR:
             fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,5000,0]))  
+                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,6000,0]))  
         else:
             fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
                                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,5000]))
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,6000]))
 
         fitstd = np.sqrt(np.diag(covariance))
         
-        if fitparameters[1] > 4900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
+        if fitparameters[1] > 5900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
            fitparameters = (0, 0, 0) ; fitstd = (0, 0, 0)
         
         try:
@@ -221,11 +221,11 @@ class RotationDiagram:
             ax.set_title(f'Rotation diagram for {self.position}')
             ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
             ax.set_xlabel('Energy of upper level (K)')
-            ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / g)')
+            ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / $g_{\mathrm{upper}})$')
            
             ax.legend()
             fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
-            plt.show()
+            # plt.show()
             # plt.clf()
 
         return fitparameters, fitstd, N_total, N_total_unc

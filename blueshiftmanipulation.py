@@ -194,8 +194,10 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
         return np.array(vrads), ax
     return np.array(vrads)
 
-def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, ax_kwargs_line:Union[dict,None]=None, ax_kwargs_scat:Union[dict,None]=None) -> Union[axes.Axes,None]: 
-    ''' Calculate the median velocity across the jet axis and plot it with a 2nd degree polynomial fit. '''
+def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, ax_kwargs_line:Union[dict,None]=None, ax_kwargs_scat:Union[dict,None]=None, shift:int=0) -> Union[axes.Axes,None]: 
+    ''' Calculate the median velocity across the jet axis and plot it with a 2nd degree polynomial fit.
+        `Shift` (n*10 km/s) is a vertical shift in the plot so that the lines do not overlap.
+    '''
 
     axis_dists = np.zeros(vrads.shape[1])
     median_vrads = np.zeros(vrads.shape[1])
@@ -216,9 +218,9 @@ def median_v_across(vrads:np.ndarray, jet_width:int, pixelsize:float, ax=None, a
     if ax is not None:
         if np.isnan(poly).any():
             return ax
-        ax.scatter(axis_dists, median_vrads, **ax_kwargs_scat)
+        ax.scatter(axis_dists, median_vrads + shift*10, **ax_kwargs_scat)
         # ax.plot(axis_dists,median_vrads, **ax_kwargs_line)
-        ax.plot(axis_dists[parabola_mask], np.polyval(poly, axis_dists[parabola_mask]), **ax_kwargs_line)
+        ax.plot(axis_dists[parabola_mask], np.polyval(poly, axis_dists[parabola_mask]) + shift*10, **ax_kwargs_line)
         return ax
     
 def across_jet_params(line):
@@ -241,8 +243,10 @@ def across_jet_params(line):
     return jet_params_all[line]
 
 def plot_median_v_across(dict_maps_miri:dict, line:str, 
-                             color:Union[str,None]=None, marker:Union[str,None]=None, ax:Union[axes.Axes,None]=None) -> Union[axes.Axes,None]:
-    ''' Plot the median velocity across the jet axis for a certain line in the blueshift map. '''
+                             color:Union[str,None]=None, marker:Union[str,None]=None, ax:Union[axes.Axes,None]=None, shift:int=0) -> Union[axes.Axes,None]:
+    ''' Plot the median velocity across the jet axis for a certain line in the blueshift map. 
+        `Shift` (n*10 km/s) is a vertical shift in the plot so that the lines do not overlap.
+    '''
     jet_angle, jet_length, jet_width = across_jet_params(line).values()
     blueshift_map = dict_maps_miri['HH26']['blueshifts'][line]
     
@@ -260,7 +264,7 @@ def plot_median_v_across(dict_maps_miri:dict, line:str,
     plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/velocity/v_jet_lines_{line}.png')
     plt.close(fig_lines)
 
-    ax = median_v_across(vrads, jet_width=jet_width, pixelsize=pixelsize, ax=ax, 
+    ax = median_v_across(vrads, jet_width=jet_width, pixelsize=pixelsize, ax=ax, shift=shift,
                             ax_kwargs_scat={'color':color, 'marker':marker, 's':25, 'alpha':0.8}, ax_kwargs_line={'color':color, 'linewidth':3})
     return ax
 

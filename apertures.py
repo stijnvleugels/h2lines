@@ -5,10 +5,18 @@ import handler1d as dh1d
 import cubehandler as ch
 import rotationdiagram as rd
 import plotly.express as px
+import matplotlib as mpl
 
-style.use('tableau-colorblind10')
-plt.rcParams.update({'font.size': 14})
+def set_defaults():
+    ''' Set default values for matplotlib rcParams. '''
+    # set default font size for axis labels
+    mpl.rcParams['axes.labelsize'] = 16
+    mpl.rcParams['xtick.labelsize'] = 12
+    mpl.rcParams['ytick.labelsize'] = 12
 
+    # set default legend font size
+    mpl.rcParams['legend.fontsize'] = 12
+    style.use('tableau-colorblind10')
 
 def get_constants(source) -> tuple[str, str, dict, dict]:
     ''' Set bunch of constants e.g. directories, coordinates, line centers, etc. 
@@ -21,11 +29,11 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
-        annuluscoords_dict = {  "_onsource":"5h46m03.631s -0d14m49.521s", 
-                                "_offsource":"5h46m03.707s -0d14m48.354s",
-                                "_midsource":"5h46m03.675s -0d14m48.800s",
+        annuluscoords_dict = {  # "_onsource":"5h46m03.631s -0d14m49.521s", 
+                                # "_offsource":"5h46m03.707s -0d14m48.354s",
+                                # "_midsource":"5h46m03.675s -0d14m48.800s",
                                 "_nearonsource":"5h46m03.658s -0d14m49.000s",	
-                                "_nearoffsource":"5h46m03.684s -0d14m48.700s",
+                                # "_nearoffsource":"5h46m03.684s -0d14m48.700s",
                                 # "_southofknot":"5h46m03.707s -0d14m48.846s",
                                 # "_northofknot":"5h46m03.707s -0d14m48.000s",
                                 # "_eastofknot":"5h46m03.660s -0d14m48.354s",
@@ -49,8 +57,8 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
 
     nirspec_centers_manual = {  
                             #    '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, 
-                               '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
-                            #    '(1,0) O(2)':2.6269, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+                            #    '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
+                               '(1,0) O(2)':2.62688, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
                             #    '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
                             #    '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
                             #    '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
@@ -127,6 +135,7 @@ def aperture_int_flux(source, instrument_to_use):
             rd_Ns[position+'_'+instrument] = N_total
 
             centers_positions[position].update(datahandler_hh26.centers_valid)
+
     return binned_spec, fluxes_positions, fluxes_unc_positions, blueshifts_positions, sigmas_positions, centers_positions, rd_Ts, rd_Ns
 
 
@@ -231,7 +240,6 @@ def silicate_extinction(source:str, *args, **kwargs):
 
 def plot_interactive_nirspec(position:str='_onsource'):
     ''' Make interactive plotly plot of the NIRSpec spectrum. '''
-    import plotly.express as px
     source = 'HH26'
     binned_spec = aperture_int_flux(source, 'NIRSpec')[0]
     wvl = binned_spec[position][0]
@@ -265,11 +273,16 @@ def plot_miri_spectrum(source:str, position:str='_onsource'):
     ax.set_ylabel('Flux [mJy]')
     plt.show()
 
+    fig = px.line(x=wvl, y=flux, title=f'{position} NIRSpec spectrum', labels={'x':'Wavelength [micron]', 'y':'Flux [mJy]'})
+    # fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
+    fig.show()
+
 def main():
     import warnings
     warnings.filterwarnings("ignore")
+    set_defaults()
 
-    plot_miri_spectrum('HH26', position='_onsource')
+    # plot_miri_spectrum('HH26', position='_onsource')
     plot_interactive_nirspec(position='_nearonsource')
     # plot_interactive_nirspec(position='_offsource')
     # plot_interactive_nirspec(position='_onsource')
