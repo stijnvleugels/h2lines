@@ -384,7 +384,7 @@ def velocity_along_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot
         fig = categorical_sequential_colorbar(fig, lines_to_plot, cmap)
         # plt.savefig(f'{paper_fig_dir}HH26_valong.png', dpi=300, bbox_inches='tight')
         plt.savefig(f'{paper_fig_dir}HH26_valong.pdf', bbox_inches='tight')
-        plt.show()
+        plt.show() 
 
 def main():
     paper_fig_dir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/'
@@ -394,14 +394,14 @@ def main():
     dict_maps_miri, dict_maps_nirspec, source_coords = map_to_var('HH26')
     # HH26_S2_map(paper_fig_dir, dict_maps_miri)
     # HH26_10S1_map(paper_fig_dir, dict_maps_nirspec)
-    fig_N_map(paper_fig_dir, dict_maps_miri)
+    # fig_N_map(paper_fig_dir, dict_maps_miri)
     # T_map(paper_fig_dir, dict_maps_miri)
     # HH26_S4_contour(paper_fig_dir, dict_maps_miri)
     # HH26_blueshift_maps(paper_fig_dir, dict_maps_miri)
     # HH26_lineflux_maps(paper_fig_dir, dict_maps_miri)
     # nirspec_lineflux_map(paper_fig_dir, dict_maps_nirspec)
     # nirspec_velocity_map(paper_fig_dir, dict_maps_nirspec)
-    # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
+    velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
     # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
 
 if __name__ == '__main__':

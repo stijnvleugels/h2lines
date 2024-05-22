@@ -17,6 +17,8 @@ class BlueShifts:
         self.xcenter = xcenter # source pixel coordinates 
         self.ycenter = ycenter 
 
+        # update: use get_source_pixel() to get xcenter, ycenter
+
         self.vlimit = None
         self.blueshift_rot = None
         self.blueshift_vlim = None
@@ -86,7 +88,6 @@ class BlueShifts:
     def rotate_image(self, angle:float) -> None:
         ''' Rotate the image by a certain angle. Stores the rotated image in self.blueshift_rot '''
 
-        import matplotlib.pyplot as plt
         blueshift_padded = self.pad_array()
         blueshift_rot = rotate(blueshift_padded, angle, reshape=False, order=0, cval=np.nan) # order=0 means nearest neighbour interpolation
         self.blueshift_rot = blueshift_rot
@@ -328,3 +329,18 @@ def plot_v_along(dict_maps_miri:dict, line:str,
         valid_vrads = vrads_along > -200 # if there's -999 in the profile, it means there's no data there, but profile cannot handle nans
         ax.plot(np.arange(len(vrads_along))[valid_vrads] * pixelsize, vrads_along[valid_vrads], color=color, marker=marker, label=line)
     return ax
+
+
+
+def rotate_blueshift(dict_maps_miri:dict, line:str):
+    blueshift_img = dict_maps_miri['HH26']['blueshifts'][line]
+    ra = dict_maps_miri['HH26']['coordinates'][line]['ra'][0,:]
+    dec = dict_maps_miri['HH26']['coordinates'][line]['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
+    source_pixel = get_source_pixel('HH26', (ra, dec))
+
+    blueshift_obj = BlueShifts(blueshift_img, source_pixel[0], source_pixel[1])
+    blueshift_obj.rotate_image(45)
+
+    fig, ax = plt.subplots(1,1, figsize=(8,6))
+    ax.imshow(blueshift_obj.blueshift_rot, origin='lower', cmap='RdBu_r', vmin=-60, vmax=60)
+    plt.show()
