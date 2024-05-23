@@ -96,58 +96,39 @@ class BlueShifts:
         # plt.title('Rotated blueshift image')
         # plt.show()
 
-
-    def mask_velocity(self, blueshift_image:np.ndarray) -> None:
-        ''' Crop the cube to only include the outflow below the velocity limit '''
-
-        if self.vlimit is None:
-            raise ValueError('self.vlimit is not defined. Run set_vlim() first.')
-        blueshift_vlim = blueshift_image.copy()
-        blueshift_vlim[blueshift_vlim > self.vlimit] = np.nan
-        self.blueshift_vlim = blueshift_vlim
-
-    def set_vlim(self, vlimit:float) -> None:
-        ''' Set the velocity limit below which to mask the outflow '''
-        self.vlimit = vlimit
-    
-    def split_image(self, maxwidth=11) -> tuple[np.ndarray, np.ndarray]:
-        ''' Split the image into two halves, one for each side of the outflow.
-            Works only if the outflow is symmetric about the horizontal axis drawn from the source. '''
+    def crop_to_outflow(self, width:int=11) -> np.ndarray:
+        ''' Crop the rotated image to the outflow. '''
+        xcenter = self.xcenter
+        ycenter = self.ycenter
+        self.blueshift_rot_crop = self.blueshift_rot[ycenter:,xcenter-width:xcenter+width+1]
         
-        blueshift_up = self.blueshift_vlim[self.ycenter:, self.xcenter-maxwidth:self.xcenter]
-        blueshift_down = self.blueshift_vlim[:self.ycenter, self.xcenter-maxwidth:self.xcenter]
-        return blueshift_up, blueshift_down
+    def velocity_across(self, pixelsize:float, ax, shift:float, **kwargs):
+        ''' Plot the velocity across the jet axis. '''
+        median_vrads = np.nanmedian(self.blueshift_rot_crop, axis=0)
+        distance = np.arange(-self.blueshift_rot_crop.shape[1]//2, self.blueshift_rot_crop.shape[1]//2) * pixelsize
+        # only plot poins with at least 5 non-nan values along axis
+        valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=0) > 5
+        distance_valid = distance[valid_vrads]
+        median_vrads_valid = median_vrads[valid_vrads]
+        ax.scatter(distance_valid, - median_vrads_valid + shift, **kwargs)
 
-    def get_opening_angle(self) -> float:
-        ''' Finds the opening angle of the outflow below the set velocity limit '''
-        import matplotlib.pyplot as plt
-        angles = []
+        parabola_mask = (distance_valid > -800) & (distance_valid < 450) # plot parabola fit near the jet axis
+        poly = np.polyfit(distance_valid[parabola_mask], median_vrads_valid[parabola_mask], 2,)
 
-        if self.blueshift_rot is None:
-            raise ValueError('self.blueshift_rot is not defined. Run rotate_image() first.')
-        self.mask_velocity(self.blueshift_rot)
-        blueshift_up, blueshift_down = self.split_image()
-        self.blueshift_up = blueshift_up ; self.blueshift_down = blueshift_down
-
-        for blueshift_half, orientation in zip([blueshift_up, blueshift_down],['up','down']):
-            
-            indices = np.indices(blueshift_half.shape).astype(float) 
-            if orientation == 'down': # flip indices because now we count from the top
-                indices[0,:,:] = np.flipud(indices[0,:,:])
-            indices[0,:,:][np.isnan(blueshift_half)] = np.nan ; indices[1,:,:][np.isnan(blueshift_half)] = np.nan 
-
-            height = np.nanmax(indices[0,:,:], axis=0) 
-            width = np.abs( np.indices(height.shape) - np.shape(blueshift_half)[1] )[0] 
-            angles.append(np.arctan(height/width) * 180 / np.pi)
-
-            # fig, ax = plt.subplots()
-            # ax.imshow(blueshift_half, origin='lower')
-            # ax.set_title(f'Opening angle {orientation}')
-            # plt.show()
-        
-        return np.nanmedian(angles[0] + angles[1])
+        if np.isnan(poly).any():
+            return ax
+        ax.plot(distance_valid[parabola_mask], - np.polyval(poly, distance_valid[parabola_mask]) + shift, color=kwargs['color'], linewidth=3)
+        return ax
     
- 
+    def velocity_along(self, pixelsize:float, ax, shift:float, **kwargs):
+        ''' Plot the velocity along the jet axis. '''
+        distance = np.arange(0, self.blueshift_rot_crop.shape[0]) * pixelsize
+        # only include axes with at least 5 non-nan values
+        valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=1) > 5
+        distance = distance[valid_vrads]
+        ax.plot(distance, - np.nanmedian(self.blueshift_rot_crop, axis=1)[valid_vrads] + shift, **kwargs)
+        return ax
+
 
 def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, jet_length:int, halfwidth:int=5, n_points:int=10, ax=None) -> Union[np.ndarray,tuple[np.ndarray,axes.Axes]]:
     ''' Calculate the velocity across the jet axis.
@@ -332,15 +313,34 @@ def plot_v_along(dict_maps_miri:dict, line:str,
 
 
 
-def rotate_blueshift(dict_maps_miri:dict, line:str):
+def plot_v_profile(dict_maps_miri:dict, line:str, mode:str, shift:float=0.,
+                     color:Union[str,None]=None, marker:Union[str,None]=None, ax:Union[axes.Axes,None]=None, angle:float=47) -> Union[axes.Axes,None]:
+    ''' Plot velocity profile of given `line`, `mode` is either 'across' or 'along' the jet axis. '''
     blueshift_img = dict_maps_miri['HH26']['blueshifts'][line]
     ra = dict_maps_miri['HH26']['coordinates'][line]['ra'][0,:]
-    dec = dict_maps_miri['HH26']['coordinates'][line]['dec'][:,0] # access using .item() because npzfile stores the dict as a numpy array
+    dec = dict_maps_miri['HH26']['coordinates'][line]['dec'][:,0]
     source_pixel = get_source_pixel('HH26', (ra, dec))
 
-    blueshift_obj = BlueShifts(blueshift_img, source_pixel[0], source_pixel[1])
-    blueshift_obj.rotate_image(45)
+    pixelsize = np.abs(ra[1] - ra[0]) * 3600 # in arcsec
+    d = 400 # pc; distance to HH26
+    pixelsize = pixelsize * d # in au
 
-    fig, ax = plt.subplots(1,1, figsize=(8,6))
-    ax.imshow(blueshift_obj.blueshift_rot, origin='lower', cmap='RdBu_r', vmin=-60, vmax=60)
-    plt.show()
+    blueshift_obj = BlueShifts(blueshift_img, source_pixel[0], source_pixel[1])
+    blueshift_obj.rotate_image(angle)
+    blueshift_obj.crop_to_outflow()
+    if mode == 'across':
+        ax = blueshift_obj.velocity_across(pixelsize, ax, color=color, marker=marker, shift=shift)
+    elif mode == 'along':
+        ax = blueshift_obj.velocity_along(pixelsize, ax, color=color, marker=marker, shift=shift)
+
+    # fig, ax = plt.subplots(1,1, figsize=(8,6))
+    # ax.set_title(f'{line}')
+    # ax.imshow(blueshift_obj.blueshift_rot_crop, origin='lower', cmap='RdBu_r', vmin=-60, vmax=60)
+    # plt.show()
+
+    return ax
+
+
+
+
+

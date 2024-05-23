@@ -351,40 +351,39 @@ def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plo
     markers = ['^', 's', '^', 'v', 'd', 'p', '^']
 
     fig, ax = plt.subplots(figsize=(6,8))
-    for i,line in enumerate(lines_to_plot):
+    for i,line in enumerate(lines_to_plot[::-1]):
         color = cmap.colors[i]
         marker = markers[i%6]
-        ax = bm.plot_median_v_across(dict_maps_miri, line, color, marker, ax, shift=2*(i-1))
-
+        # ax = bm.plot_median_v_across(dict_maps_miri, line, color, marker, ax, shift=2*(i-1))
+        ax = bm.plot_v_profile(dict_maps_miri, line, mode='across', color=color, marker=marker, ax=ax, shift=i*10)
     if ax is not None:
-        ax.set_xlabel('Distance from jet [au]')
+        ax.set_xlabel('Distance to jet [au]')
         ax.set_ylabel('Velocity + offset [km/s]')
         ax.axvline(0, color='black', linestyle='--')
-        ax.set_xlim(-700, 500)
-        fig = categorical_sequential_colorbar(fig, lines_to_plot, cmap)
+        ax.set_xlim(-1100, 1100)
+        fig = categorical_sequential_colorbar(fig, lines_to_plot[::-1], cmap)
         # plt.savefig(f'{paper_fig_dir}HH26_vacross_yesfit.png', dpi=300, bbox_inches='tight')
         plt.savefig(f'{paper_fig_dir}HH26_vacross_yesfit.pdf', bbox_inches='tight')
         plt.show()
 
-def velocity_along_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
-    ''' Make figure of jet axis distance vs radial velocity. '''
+def velocity_along_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot:list=['(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)']) -> None:
     cmap = plt.cm.get_cmap('viridis', len(lines_to_plot))
     markers = ['^', 's', '^', 'v', 'd', 'p', '^']
 
     fig, ax = plt.subplots(figsize=(8,6))
-    for i,line in enumerate(lines_to_plot):
+    for i,line in enumerate(lines_to_plot[::-1]):
         color = cmap.colors[i]
         marker = markers[i%6]
-        ax = bm.plot_v_along(dict_maps_miri, line, color, marker, ax)
+        ax = bm.plot_v_profile(dict_maps_miri, line, mode='along', color=color, marker=marker, ax=ax, shift=i*10)
+        # ax = bm.plot_v_along(dict_maps_miri, line, color, marker, ax)
     if ax is not None:
-        # cbar = plt.colorbar(plt.cm.ScalarMappable(cmap='viridis', norm=mpl.colors.Normalize(vmin=0.3, vmax=1)), ax=ax, orientation='vertical', pad=0.05, aspect=20, shrink=0.6, location='right')
-        # cbar.set_label(r'$E_u$ [K]')
-        ax.set_xlabel('Distance from source [au]')
-        ax.set_ylabel('Velocity [km/s]')
-        fig = categorical_sequential_colorbar(fig, lines_to_plot, cmap)
+        ax.set_xlabel('Distance to source-disk plane [au]')
+        ax.set_ylabel('Velocity + offset [km/s]')
+        fig = categorical_sequential_colorbar(fig, lines_to_plot[::-1], cmap)
         # plt.savefig(f'{paper_fig_dir}HH26_valong.png', dpi=300, bbox_inches='tight')
         plt.savefig(f'{paper_fig_dir}HH26_valong.pdf', bbox_inches='tight')
-        plt.show() 
+        plt.show()
+
 
 def main():
     paper_fig_dir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/'
@@ -402,7 +401,7 @@ def main():
     # nirspec_lineflux_map(paper_fig_dir, dict_maps_nirspec)
     # nirspec_velocity_map(paper_fig_dir, dict_maps_nirspec)
     velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
-    # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(7)', '(0,0) S(5)', '(0,0) S(4)', '(0,0) S(3)', '(0,0) S(2)', '(0,0) S(1)'])
+    velocity_along_jetaxis(paper_fig_dir, dict_maps_miri)
 
 if __name__ == '__main__':
     main()

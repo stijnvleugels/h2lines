@@ -312,6 +312,7 @@ class DataHandling:
             plt.savefig(f'{self.exdir}/figures/std/{self.position}/{self.transition}.png')
             #plt.show()
             plt.clf()
+            plt.close()
 
         return flux_uncertainty
     
@@ -353,15 +354,15 @@ class DataHandling:
         contfit = spline(v_region)
         contfit_err = np.std(flux_cont_subtracted, axis=0)
 
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
-        ax.step(v_region, flux_region, label='spectrum', where='mid')
-        ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
-        ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
-        ax.legend()
-        ax.set_xlabel('velocity (km/s)')
-        # plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
-        plt.clf()
+        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        # # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
+        # ax.step(v_region, flux_region, label='spectrum', where='mid')
+        # ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
+        # ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
+        # ax.legend()
+        # ax.set_xlabel('velocity (km/s)')
+        # # plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
+        # plt.close()
 
         return contfit, contfit_err
 
@@ -467,7 +468,10 @@ class DataHandling:
             
             fit_v, fit_flux, uncertainty_gauss, blueshift, sigma = self.perform_linefit(line_v, line_reg_flux, line_reg_continuumflux_unc)
             line_reg_extinction_unc_intp = interp1d(line_v, line_reg_extinction_unc, fill_value='extrapolate')(fit_v)
-            uncertainty_flux = np.sqrt(uncertainty_gauss**2 + line_reg_extinction_unc_intp**2) # combine uncertainties 
+            line_reg_continuumflux_unc_intp = interp1d(line_v, line_reg_continuumflux_unc, fill_value='extrapolate')(fit_v)
+            uncertainty_flux = np.sqrt(uncertainty_gauss**2 + line_reg_extinction_unc_intp**2 + line_reg_continuumflux_unc_intp**2) # combine uncertainties 
+            if uncertainty_method == 'montecarlo': # monte carlo already does extinction uncertainty effect by sampling
+                uncertainty_flux = np.sqrt(uncertainty_gauss**2 + line_reg_continuumflux_unc_intp**2) 
             line_lambda, line_lambdaflux, line_lambdaflux_unc = self.convert_flux_units(fit_v, fit_flux, uncertainty_flux, transition)
             integrated_flux, integrated_flux_unc = self.get_integrated_flux(line_lambda, line_lambdaflux, uncertainty_flux=line_lambdaflux_unc)
 

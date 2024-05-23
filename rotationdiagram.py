@@ -190,16 +190,16 @@ class RotationDiagram:
         if OPR:
             fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,6000,0]))  
+                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,8000,0]))  
         else:
             fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
                                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,6000]))
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,8000]))
 
         fitstd = np.sqrt(np.diag(covariance))
         
-        if fitparameters[1] > 5900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
-           fitparameters = (0, 0, 0) ; fitstd = (0, 0, 0)
+        if fitparameters[1] > 7900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
+           fitparameters = (0, 0, -np.inf) ; fitstd = (0, 0, -np.inf)
         
         try:
             N_total, N_total_unc = self.C_convert(fitparameters[0], fitparameters[1], fitstd[0]) # convert constant C to a column density
@@ -224,8 +224,28 @@ class RotationDiagram:
             ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / $g_{\mathrm{upper}})$')
            
             ax.legend()
-            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
-            # plt.show()
-            # plt.clf()
+            # fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
+            if not os.path.exists(f"{self.exdir}/figures//{self.position}/{savestr}.png"):
+                fig.savefig(f"{self.exdir}/figures//{self.position}/{savestr}.png", dpi=100)
+            plt.show()
+            plt.close(fig)
 
         return fitparameters, fitstd, N_total, N_total_unc
+    
+
+    def montecarlo_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None, OPR:bool=False, N:int=500) -> tuple[np.ndarray, np.ndarray]:
+        ''' Perform a monte carlo simulation to get the uncertainties on the fit parameters. Simply runs the fit_rotationdiagram N times with Gaussian samples from the integrated fluxes.
+            - `N`: number of monte carlo simulations to perform
+            returns: `fitparameters` which is an N x 3 array '''
+
+        fitparameters = np.zeros((N,3))
+        fitstd = np.zeros((N,3))
+        N_total = np.zeros(N)
+        N_total_unc = np.zeros(N)
+
+        for i in range(N):
+            # draw samples from the gaussian distribution of the integrated fluxes
+            integrated_fluxes_sample = {transition:np.random.normal(integrated_fluxes[transition].value, integrated_fluxes_unc[transition].value, 1)[0] * integrated_fluxes[transition].unit for transition in centers}
+            fitparameters[i], fitstd[i], N_total[i], N_total_unc[i] = self.fit_rotationdiagram(centers, integrated_fluxes_sample, integrated_fluxes_unc, savestr, FWHM, OPR)
+        
+        return fitparameters, N_total

@@ -1,3 +1,4 @@
+from lib2to3.fixes import fix_tuple_params
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.style as style
@@ -30,9 +31,9 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
         annuluscoords_dict = {  # "_onsource":"5h46m03.631s -0d14m49.521s", 
-                                # "_offsource":"5h46m03.707s -0d14m48.354s",
+                                "_offsource":"5h46m03.707s -0d14m48.354s",
                                 # "_midsource":"5h46m03.675s -0d14m48.800s",
-                                "_nearonsource":"5h46m03.658s -0d14m49.000s",	
+                                # "_nearonsource":"5h46m03.658s -0d14m49.000s",	
                                 # "_nearoffsource":"5h46m03.684s -0d14m48.700s",
                                 # "_southofknot":"5h46m03.707s -0d14m48.846s",
                                 # "_northofknot":"5h46m03.707s -0d14m48.000s",
@@ -57,8 +58,8 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
 
     nirspec_centers_manual = {  
                             #    '(1,0) S(9)':1.687, '(1,0) S(8)':1.714, '(1,0) S(7)':1.748, '(1,0) S(6)':1.7880, 
-                            #    '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
-                               '(1,0) O(2)':2.62688, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
+                               '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233, 
+                            #    '(1,0) O(2)':2.62688, '(1,0) O(3)':2.8025, '(1,0) O(4)':3.0039, '(1,0) O(5)':3.23499,
                             #    '(3,2) S(5)':2.065, '(3,2) S(4)':2.127, '(3,2) S(3)':2.201, '(3,2) S(2)':2.286, '(3,2) S(1)':2.386,
                             #    '(2,1) S(3)':2.072, '(2,1) S(2)':2.154, '(2,1) S(1)':2.247, '(2,1) S(0)':2.355, 
                             #    '(1,0) Q(1)':2.407, '(1,0) Q(2)':2.413, '(1,0) Q(3)':2.423, '(1,0) Q(4)':2.437, '(1,0) Q(5)':2.454, 
@@ -118,6 +119,7 @@ def aperture_int_flux(source, instrument_to_use):
                 # only take (0,0) S(1) to (0,0) S(5) for rotation diagram fitting for MIRI 
                 datahandler_hh26.centers = {key:val for key, val in miri_centers.items() if 'S' in key and int(key[-2]) < 6}
                 OPR = False
+                OPR = True
             
             int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='easy',
                                                                         wavelengths=spectrum[0],
@@ -138,7 +140,79 @@ def aperture_int_flux(source, instrument_to_use):
 
     return binned_spec, fluxes_positions, fluxes_unc_positions, blueshifts_positions, sigmas_positions, centers_positions, rd_Ts, rd_Ns
 
+def aperture_montecarlo(source:str, instrument:str):
+    ''' Perform a sampling to get the OPR and its uncertainty for the near source aperture. Sampling helps correctly take into account the effect of extinction uncertainty. '''
+    miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual = get_constants(source)
 
+    instrument = 'NIRSpec'
+    instr_dir = nir_dir
+    norm = False
+
+    # extract spectrum in aperture 
+    cube_handler = ch.CubeHandler(instrument=instrument, instr_dir=instr_dir)
+    cube_handler.annuluscoords_dict = annuluscoords_dict
+    spec_cube = cube_handler.extract_aperture(norm=norm)
+    binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
+
+    position = '_nearonsource'
+    spectrum = binned_spec[position]
+
+    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
+    if instrument == 'NIRSpec':
+        datahandler_hh26.centers = nirspec_centers_manual
+        OPR = True
+    
+    OPRs = []
+    temps = []
+    Ns = []
+    from tqdm import tqdm
+    for i in tqdm(range(300)):
+        A_k = np.random.normal(datahandler_hh26.A_ks['HH26'], datahandler_hh26.sigma_A_ks['HH26'], 1)[0]
+        if A_k < 0.35 or A_k > 6.5:
+            continue
+        
+        datahandler_hh26.A_ks['HH26'] = A_k
+        int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='montecarlo',
+                                                                    wavelengths=spectrum[0],
+                                                                    flux=spectrum[1])
+        diagram = rd.RotationDiagram(position=position+'_'+instrument, plots=False)
+        fitparameters, N_total = diagram.montecarlo_rotationdiagram(datahandler_hh26.centers, int_fluxes, int_flux_unc, savestr=f'run_{i}', OPR=OPR, N=75)
+
+        OPR_run = np.exp(fitparameters[:,2])*3
+        if np.sum(OPR_run == 0) > 0:
+            # print(OPR_run)
+            continue
+        mean_OPR = np.mean(OPR_run)
+        OPRs.append(mean_OPR)
+        temps.append(np.mean(fitparameters[:,1]))
+        Ns.append(np.mean(N_total))
+        # print(OPR_run)
+
+    mean_OPR = np.mean(OPRs)
+    std_OPR = np.std(OPRs)
+    print(f'We get: {mean_OPR:.3f} with std: {std_OPR:.3f}')
+
+    mean_T = np.mean(temps)
+    std_T = np.std(temps)
+    print(f'We get: {mean_T:.3f} with std: {std_T:.3f}')
+
+    mean_N = np.mean(Ns)
+    std_N = np.std(Ns)
+    print(f'We get: {mean_N:.2e} with std: {std_N:.2e}')
+
+    fig, ax = plt.subplots(1, 3, figsize=(18, 6))
+    ax[0].hist(OPRs)
+    ax[0].set_xlabel('OPR')
+    ax[0].set_title('OPR distribution')
+    ax[1].hist(temps)  
+    ax[1].set_xlabel('Temperature [K]')
+    ax[1].set_title('Temperature distribution')
+    ax[2].hist(Ns)
+    ax[2].set_xlabel('Column density [cm^-2]')
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/OPR_montecarlo_{source}.png')
+    plt.close()
+
+    
 def select_continuum_channels(wvl, flux, num_windows:int, pctile_upper:float=95, pctile_lower:float=70):
     ''' Select continuum channels (i.e. channels that do not contain the line), perform continuum fit. 
         `pctile_upper`: top percentile of flux values to exclude most of the absorption
@@ -259,7 +333,7 @@ def plot_interactive_nirspec(position:str='_onsource'):
     for line, center in lines.items():
         fig.add_vline(x=center, line_dash='dash', line_color='red', annotation_text=line)
     fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
-    # fig.show()
+    fig.show()
 
 def plot_miri_spectrum(source:str, position:str='_onsource'):
     ''' Plot the MIRI spectrum. '''
@@ -282,8 +356,10 @@ def main():
     warnings.filterwarnings("ignore")
     set_defaults()
 
-    # plot_miri_spectrum('HH26', position='_onsource')
-    plot_interactive_nirspec(position='_nearonsource')
+    # aperture_montecarlo('HH26', 'NIRSpec')
+
+    plot_miri_spectrum('HH26', position='_offsource')
+    # plot_interactive_nirspec(position='_nearonsource')
     # plot_interactive_nirspec(position='_offsource')
     # plot_interactive_nirspec(position='_onsource')
     # plot_interactive_nirspec(position='_nearoffsource')
