@@ -139,16 +139,10 @@ class CubeHandler:
 
         for i in range(len(names)): # loop this way because we only want to read the data once
             wav, data, he = CubeHandler.read_channel(names[i])
-            
-            # data,he = fits.getdata(names[i], header=True)
-            # data = np.nan_to_num(data)*he["PIXAR_SR"]*1e9
-            # wav = np.arange(0,he["naxis3"])* he['CDELT3'] + he["CRVAL3"]
-
             for position, coords in self.annuluscoords_dict.items():
-
                 mask = np.zeros_like(data)
                 data_masked = data.copy()
-
+                wav_copy = wav.copy()
                 xcent, ycent = CubeHandler.find_aperture_center(coords, he)
 
                 # mask aperture in each order
@@ -159,8 +153,8 @@ class CubeHandler:
                 spec = np.nansum(data_masked, axis = (1,2))  
                 if self.instrument == 'NIRSpec' and i == 0:
                     spec = spec[wav < 2.9]
-                    wav = wav[wav < 2.9] # because after 3 micron it becomes insanely noisy, while the next detector also has it but with better SNR.
-                dic_cube_allcoords[position][f"ch{i+1}"] = (wav, data, spec)
+                    wav_copy = wav_copy[wav_copy < 2.9] # because after 3 micron it becomes insanely noisy, while the next detector also has it but with better SNR.
+                dic_cube_allcoords[position][f"ch{i+1}"] = (wav_copy, data, spec)
 
             # dic_cube[f"ch{i+1}"] = (wav, data, spec)
 

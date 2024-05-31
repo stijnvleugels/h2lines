@@ -1,3 +1,4 @@
+from math import perm
 import numpy as np
 import os
 import astropy.units as u
@@ -22,6 +23,7 @@ class RotationDiagram:
         self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
         self.position = position
         self.plots = plots
+        self.return_plot = False
 
     def read_HITRAN(self) -> dict:
         ''' Read HITRAN file and return a dictionary with all the transition properties '''
@@ -95,7 +97,7 @@ class RotationDiagram:
         return select_transition_properties
 
     @staticmethod
-    def calc_columndensity(linecenter:float, A:float, int_flux:u.quantity.Quantity, int_flux_unc:u.quantity.Quantity, FWHM=None) -> tuple[u.quantity.Quantity, u.quantity.Quantity]:
+    def calc_columndensity(linecenter:float, A:float, int_flux:u.quantity.Quantity, int_flux_unc:u.quantity.Quantity, pixelsize) -> tuple[u.quantity.Quantity, u.quantity.Quantity]:
         ''' Calculate column density from integrated flux of a transition.
             Take care to define the solid angle - but this should only matter for the total column density, not the temperature. 
             Assumes linecenter has no astropy unit, but is in um. A is the Einstein A coefficient in s^{-1}, without astropy unit.
@@ -103,14 +105,12 @@ class RotationDiagram:
                 - FWHM: full width at half maximum of the PSF in arcsec. If not given, assumes it scales as lambda/D. 
                   This should be given if using the convolved line maps, since them FWHM is the same for all.
         '''
-        if FWHM is not None:
-            solid_angle = (FWHM / 3600 *np.pi/180  / 2)**2 * np.pi # radians, with angular size = area of circle with radius FWHM/2
+        if pixelsize is not None:
+            solid_angle = pixelsize **2 * (np.pi/180)**2 # in steradians
         else:
-            # TODO: choose a good angular size in the case that we do aperture extract
-            angularsize = 17*u.um / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
-            angularsize = 0.5*u.arcsec.to(u.rad) # we choose an aperture of 0.5 arcsec in radius
-            # angularsize = (linecenter*u.um) / (6.5*u.m)  # radians, calculated knowing that theta = lambda / D; D = 6.5m for JWST
-            solid_angle = np.pi * (angularsize)**2
+            aperture_size = np.pi * (0.75 / 3.5)**2 # NIRSpec aperture size is 0.75 arcsec
+            conversion = 1/3600 * np.pi/180 # convert arcsec to radians
+            solid_angle = aperture_size * conversion**2
         N = int_flux * 4*np.pi * linecenter*u.um/ (solid_angle * (c.h*c.c*A/u.s))
         N = N.to(u.cm**-2)
 
@@ -146,13 +146,13 @@ class RotationDiagram:
         return N, N_unc
     
     @CatchFileNotFoundError
-    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None, OPR:bool=False) -> tuple[np.ndarray, np.ndarray, float, float]:
+    def fit_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, pixelsize=None, OPR:bool=False) -> tuple[np.ndarray, np.ndarray, float, float]:
         ''' Fit a Boltzmann distribution to the rotation diagram.
             `centers`: the transition names and linecenters (in micron)
             `integrated_fluxes`:  the transition names and integrated fluxes (any unit)
             `integrated_fluxes_unc`: the transition names and uncertainties on the integrated fluxes (unit same as integrated_fluxes)
             `savestr`: string to save the plot
-            `FWHM`: the full width at half maximum of the PSF in arcsec. If not given, assumes it scales as lambda/D.
+            `pixelsize`: the pixelsize in arcsec. If not given, assumes you used a circular aperture of 0.75/3.5 arcsec radius
             returns: `fitparameters` and their `fitstd`, `N_total`, `N_total_unc` '''
 
         transition_properties = self.get_transition_properties(centers)
@@ -169,7 +169,7 @@ class RotationDiagram:
             N, N_unc = RotationDiagram.calc_columndensity(transition_properties[transition]['linecenter'], 
                                                           transition_properties[transition]['A'],
                                                           integrated_fluxes[transition], integrated_fluxes_unc[transition],
-                                                          FWHM=FWHM
+                                                          pixelsize=pixelsize
                                                         )
             N_log = np.log(N.value / transition_properties[transition]['gup']) ; N_log_unc = np.abs(N_unc / N) # calculate ln(Nu/gu) and uncertainty
             Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)
@@ -178,8 +178,7 @@ class RotationDiagram:
                 ax.errorbar(E_upper[-1] / 1.38e-16, N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
                 if np.isfinite(N_log):
                     t = ax.text(E_upper[-1] / 1.38e-16, N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
-                    # t.set_bbox(dict(facecolor='white', alpha=0.5, edgecolor='white'))
-            
+
         # convert to arrays, remove failed fits
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
         self.OP_identifier = self.OP_identifier[permitted]
@@ -195,7 +194,6 @@ class RotationDiagram:
             fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
                                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
                                                 p0=[200,2000], bounds = ([0,0],[+np.inf,8000]))
-
         fitstd = np.sqrt(np.diag(covariance))
         
         if fitparameters[1] > 7900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
@@ -227,25 +225,31 @@ class RotationDiagram:
             # fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
             if not os.path.exists(f"{self.exdir}/figures//{self.position}/{savestr}.png"):
                 fig.savefig(f"{self.exdir}/figures//{self.position}/{savestr}.png", dpi=100)
-            plt.show()
+            # plt.show()
             plt.close(fig)
+
+        if self.return_plot:
+            return fitparameters, N_total, E_upper[permitted], Nu_gu_transitions[permitted], Nu_gu_transitions_unc[permitted], self.Boltzmann_OPR(E_upper[permitted], *fitparameters)
 
         return fitparameters, fitstd, N_total, N_total_unc
     
 
-    def montecarlo_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, FWHM=None, OPR:bool=False, N:int=500) -> tuple[np.ndarray, np.ndarray]:
+    def montecarlo_rotationdiagram(self, centers:dict, integrated_fluxes:dict, integrated_fluxes_unc:dict, savestr:str, pixelsize=None, OPR:bool=False, N:int=500) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         ''' Perform a monte carlo simulation to get the uncertainties on the fit parameters. Simply runs the fit_rotationdiagram N times with Gaussian samples from the integrated fluxes.
             - `N`: number of monte carlo simulations to perform
-            returns: `fitparameters` which is an N x 3 array '''
+            returns: `fitparameters`, `N_total`, `Nu_gu_transitions`, `Nu_gu_transitions_unc` '''
 
         fitparameters = np.zeros((N,3))
-        fitstd = np.zeros((N,3))
         N_total = np.zeros(N)
-        N_total_unc = np.zeros(N)
+        Nu_gu_transitions = np.zeros((N,len(centers.keys() )))
+        Nu_gu_transitions_unc = np.zeros((N,len(centers.keys() )))
+        E_upper = np.zeros((N,len(centers.keys() )))
+        fit_curve = np.zeros((N,len(centers.keys() )))
 
+        self.return_plot = True
         for i in range(N):
             # draw samples from the gaussian distribution of the integrated fluxes
             integrated_fluxes_sample = {transition:np.random.normal(integrated_fluxes[transition].value, integrated_fluxes_unc[transition].value, 1)[0] * integrated_fluxes[transition].unit for transition in centers}
-            fitparameters[i], fitstd[i], N_total[i], N_total_unc[i] = self.fit_rotationdiagram(centers, integrated_fluxes_sample, integrated_fluxes_unc, savestr, FWHM, OPR)
+            fitparameters[i], N_total[i], E_upper[i], Nu_gu_transitions[i], Nu_gu_transitions_unc[i], fit_curve[i] = self.fit_rotationdiagram(centers, integrated_fluxes_sample, integrated_fluxes_unc, savestr, pixelsize=pixelsize, OPR=OPR)
         
-        return fitparameters, N_total
+        return fitparameters, N_total, E_upper, Nu_gu_transitions, Nu_gu_transitions_unc, fit_curve

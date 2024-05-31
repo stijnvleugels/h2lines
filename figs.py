@@ -107,6 +107,28 @@ def ap_spec_overview(paper_fig_dir:str) -> None:
         ax.set_xlabel('Wavelength [micron]')
         ax.set_ylabel('Flux [mJy]')
         plt.savefig(f'{paper_fig_dir}{position}.png', dpi=700, bbox_inches='tight')
+        plt.close()
+
+def ap_spec_overview_nirspec(paper_fig_dir:str) -> None:
+    ''' Make figure of spectra overview in the apertures with linecenters marked.'''
+    binned_spec = ap.aperture_int_flux('HH26', 'NIRSpec')[0]
+    linecenters = {'(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233}
+
+    for position, xlims, ylims in zip(['_offsource', '_midsource'], [(1.7,5.0), (1.7,5.0)] ,[(-0.5, 1.3), (-0.5, 4)]):
+        fig, ax = plt.subplots(1, 1, figsize=(12, 6))
+        wvl = binned_spec[position][0]
+        flux = binned_spec[position][1]
+        ax.step(wvl, flux, where='mid')
+        for line, center in linecenters.items():
+            ax.axvspan(center-0.01, center+0.01, alpha=0.1, color='grey')
+            ax.text(center, ylims[1]*0.6, line, rotation=90, verticalalignment='bottom', horizontalalignment='center', fontsize=12)
+        ax.set_ylim(*ylims)
+        ax.set_xlim(*xlims)
+        ax.set_xlabel('Wavelength [micron]')
+        ax.set_ylabel('Flux [mJy]')
+        plt.savefig(f'{paper_fig_dir}{position}_nirspec.png', dpi=700, bbox_inches='tight')
+        plt.show()
+        plt.close()
 
 #######################
 ##### Map figures #####
@@ -162,6 +184,33 @@ def HH26_10S1_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ax.plot([0, 6*np.cos(47/180*np.pi)], [0, 6*np.sin(47/180 *np.pi)], color='white', linestyle='dotted', linewidth=2)
     plt.savefig(f'{paper_fig_dir}HH26_10S1.png', dpi=1000, bbox_inches='tight')
     plt.show()
+
+def map10s1_with_apertures(paper_fig_dir:str, dict_maps_nirspec:dict):
+    ''' Make figure of NIRSpec map. Circles indicate NIRSpec apertures for near onsource, and for offsource. '''
+
+    for lineflux_map in ['(1,0) S(1)']:
+        Sx_img = dict_maps_nirspec['HH26']['linefluxes'][lineflux_map] / 10**(-14)
+        Sx_img[Sx_img==0] = np.nan
+        Sx_coords = dict_maps_nirspec['HH26']['coordinates'][lineflux_map]
+        Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
+
+        fig, ax = plt.subplots(1, 1, figsize=(8, 8))
+        img = ax.imshow(Sx_img, origin='lower', cmap='Reds', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()],
+                        vmin=0, vmax=np.nanpercentile(Sx_img, 90))
+        fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Line flux [$10^{-14}$ erg/s/cm$^2$]',cbar_kwargs={'orientation':'horizontal', 'location':'top', 'pad':0.05, 'aspect':20, 'shrink':0.8})
+        # add circle for NIRSpec aperture
+        ap_center_offsets = ap.get_aperture_offsets('HH26')
+        for i in range(ap_center_offsets.shape[0]):
+            coords = ap_center_offsets[i]
+            if i == 0:
+                continue # skip onsource aperture
+            if i == 2:
+                NIRSpec_aperture = mpl.patches.Circle(coords, 0.75/3.5, edgecolor='C00', facecolor='none', linewidth=5, linestyle='dashed')
+            else:
+                NIRSpec_aperture = mpl.patches.Circle(coords, 0.75/3.5, edgecolor='C00', facecolor='none', linewidth=5)
+            ax.add_patch(NIRSpec_aperture)
+        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=400, bbox_inches='tight')
+        plt.show()
 
 def HH26_S4_contour(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of S(4) map with source position marked. Bunch of custom settings to make it look nice. '''
@@ -307,7 +356,7 @@ def fig_N_map(paper_fig_dir:str, dict_maps_miri:dict):
     plt.show()
 
 def nirspec_lineflux_map(paper_fig_dir:str, dict_maps_nirspec:dict):
-    ''' Make figure of NIRSpec map. '''
+    ''' Make figure of NIRSpec map. Circles indicate NIRSpec apertures for near onsource, and for offsource. '''
 
     for lineflux_map in dict_maps_nirspec['HH26']['linefluxes'].keys():
         Sx_img = dict_maps_nirspec['HH26']['linefluxes'][lineflux_map] / 10**(-14)
@@ -321,9 +370,9 @@ def nirspec_lineflux_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         fig, ax = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Line flux [$10^{-14}$ erg/s/cm$^2$]')
         ax.legend(loc='upper right')
         ax.set_title(f'{lineflux_map}')
-        # plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
-        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.pdf', bbox_inches='tight')
-        # plt.show()
+        plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.png', dpi=200, bbox_inches='tight')
+        # plt.savefig(f'{paper_fig_dir}HH26_{lineflux_map}_nirspec.pdf', bbox_inches='tight')
+        plt.show()
 
 def nirspec_velocity_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ''' Make figure of NIRSpec map. '''
@@ -391,6 +440,8 @@ def main():
     set_defaults()
 
     dict_maps_miri, dict_maps_nirspec, source_coords = map_to_var('HH26')
+    ap_spec_overview_nirspec(paper_fig_dir)
+    map10s1_with_apertures(paper_fig_dir, dict_maps_nirspec)
     # HH26_S2_map(paper_fig_dir, dict_maps_miri)
     # HH26_10S1_map(paper_fig_dir, dict_maps_nirspec)
     # fig_N_map(paper_fig_dir, dict_maps_miri)
@@ -400,8 +451,8 @@ def main():
     # HH26_lineflux_maps(paper_fig_dir, dict_maps_miri)
     # nirspec_lineflux_map(paper_fig_dir, dict_maps_nirspec)
     # nirspec_velocity_map(paper_fig_dir, dict_maps_nirspec)
-    velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
-    velocity_along_jetaxis(paper_fig_dir, dict_maps_miri)
+    # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri, lines_to_plot=['(0,0) S(5)','(0,0) S(4)','(0,0) S(3)','(0,0) S(2)','(0,0) S(1)'])
+    # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri)
 
 if __name__ == '__main__':
     main()

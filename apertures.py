@@ -1,7 +1,10 @@
 from lib2to3.fixes import fix_tuple_params
+from matplotlib import markers
+from networkx import edge_betweenness
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.style as style
+from pyparsing import alphanums
 import handler1d as dh1d
 import cubehandler as ch
 import rotationdiagram as rd
@@ -30,18 +33,13 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
-        annuluscoords_dict = {  # "_onsource":"5h46m03.631s -0d14m49.521s", 
+        annuluscoords_dict = {   "_onsource":"5h46m03.631s -0d14m49.521s", 
                                 "_offsource":"5h46m03.707s -0d14m48.354s",
-                                # "_midsource":"5h46m03.675s -0d14m48.800s",
                                 # "_nearonsource":"5h46m03.658s -0d14m49.000s",	
-                                # "_nearoffsource":"5h46m03.684s -0d14m48.700s",
-                                # "_southofknot":"5h46m03.707s -0d14m48.846s",
-                                # "_northofknot":"5h46m03.707s -0d14m48.000s",
-                                # "_eastofknot":"5h46m03.660s -0d14m48.354s",
-                                # "_westofknot":"5h46m03.740s -0d14m48.354s",
-                                # "_southwestofknot":"5h46m03.740s -0d14m48.846s",
-                                # "_northeastofknot":"5h46m03.660s -0d14m48.000s",
-                                # "_northwestofknot":"5h46m03.740s -0d14m48.000s",
+                                "_nearonsource_update":"5h46m03.643s -0d14m49.300s",
+                                # "_nearonsource_update":"5h46m03.645s -0d14m49.250s",
+                                # "_nearonsource_update2":"5h46m03.650s -0d14m49.100s",
+                                "_midsource":"5h46m03.660s -0d14m49.070s",
                             } 
     elif source == 'IRAS':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_IRAS'
@@ -155,6 +153,9 @@ def aperture_montecarlo(source:str, instrument:str):
     binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
 
     position = '_nearonsource'
+    position = '_nearonsource_update'
+    position = '_midsource'
+    # position = '_onsource'
     spectrum = binned_spec[position]
 
     datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
@@ -166,7 +167,8 @@ def aperture_montecarlo(source:str, instrument:str):
     temps = []
     Ns = []
     from tqdm import tqdm
-    for i in tqdm(range(300)):
+    # for i in tqdm(range(300)):
+    for i in tqdm(range(100)):
         A_k = np.random.normal(datahandler_hh26.A_ks['HH26'], datahandler_hh26.sigma_A_ks['HH26'], 1)[0]
         if A_k < 0.35 or A_k > 6.5:
             continue
@@ -176,7 +178,7 @@ def aperture_montecarlo(source:str, instrument:str):
                                                                     wavelengths=spectrum[0],
                                                                     flux=spectrum[1])
         diagram = rd.RotationDiagram(position=position+'_'+instrument, plots=False)
-        fitparameters, N_total = diagram.montecarlo_rotationdiagram(datahandler_hh26.centers, int_fluxes, int_flux_unc, savestr=f'run_{i}', OPR=OPR, N=75)
+        fitparameters, N_total, E_upper, Nu_gu_transitions, Nu_gu_transitions_unc, fit_curve = diagram.montecarlo_rotationdiagram(datahandler_hh26.centers, int_fluxes, int_flux_unc, savestr=f'run_{i}', OPR=OPR, N=75)
 
         OPR_run = np.exp(fitparameters[:,2])*3
         if np.sum(OPR_run == 0) > 0:
@@ -188,17 +190,41 @@ def aperture_montecarlo(source:str, instrument:str):
         Ns.append(np.mean(N_total))
         # print(OPR_run)
 
-    mean_OPR = np.mean(OPRs)
-    std_OPR = np.std(OPRs)
-    print(f'We get: {mean_OPR:.3f} with std: {std_OPR:.3f}')
+        fig, ax = plt.subplots(1, 1, figsize=(12, 6))
+        for j in range(len(fitparameters)):
+            ax.errorbar(E_upper[j,:], Nu_gu_transitions[j,:], yerr=Nu_gu_transitions_unc[j,:], fmt='o', label='Montecarlo fit', alpha=0.1, color='b')
+            ax.plot(E_upper[j,:], fit_curve[j,:], label='Fit curve', color='r', alpha=0.1)
+        plt.show()
 
-    mean_T = np.mean(temps)
-    std_T = np.std(temps)
-    print(f'We get: {mean_T:.3f} with std: {std_T:.3f}')
+    median_OPR = np.median(OPRs)
+    upper_error_OPR = np.percentile(OPRs, 84) - median_OPR
+    lower_error_OPR = median_OPR - np.percentile(OPRs, 16)
+    print(f'We get: {median_OPR:.3f} + {upper_error_OPR:.3f} - {lower_error_OPR:.3f} ')
 
-    mean_N = np.mean(Ns)
-    std_N = np.std(Ns)
-    print(f'We get: {mean_N:.2e} with std: {std_N:.2e}')
+    median_T = np.median(temps)
+    upper_error_T = np.percentile(temps, 84) - median_T
+    lower_error_T = median_T - np.percentile(temps, 16)
+    print(f'We get: {median_T:.2e} + {upper_error_T:.2e} - {lower_error_T:.2e} K')
+
+    median_N = np.median(Ns)
+    upper_error_N = np.percentile(Ns, 84) - median_N
+    lower_error_N = median_N - np.percentile(Ns, 16)
+    print(f'We get: {median_N:.2e} + {upper_error_N:.2e} - {lower_error_N:.2e} cm^-2')
+
+    # temperature and column density work in log space so logtransform them for the histogram
+    fig, ax = plt.subplots(1, 3, figsize=(18, 6))
+    ax[0].hist(OPRs)
+    ax[0].set_xlabel('OPR')
+    ax[0].set_title('OPR distribution')
+    ax[1].hist(temps)  
+    ax[1].set_xscale('log')
+    ax[1].set_xlabel('Temperature [K]')
+    ax[1].set_title('Temperature distribution')
+    ax[2].hist(Ns)
+    ax[2].set_xlabel('Column density [cm^-2]')
+    ax[2].set_xscale('log')
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/OPR_montecarlo_{source}{position}_log.png')
+    plt.close()
 
     fig, ax = plt.subplots(1, 3, figsize=(18, 6))
     ax[0].hist(OPRs)
@@ -209,8 +235,55 @@ def aperture_montecarlo(source:str, instrument:str):
     ax[1].set_title('Temperature distribution')
     ax[2].hist(Ns)
     ax[2].set_xlabel('Column density [cm^-2]')
-    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/OPR_montecarlo_{source}.png')
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/OPR_montecarlo_{source}{position}.png')
     plt.close()
+
+def montecarlo_figure(source:str, position:str):
+    ''' Make a figure of the montecarlo run for the OPR. '''
+    from figs import categorical_sequential_colorbar
+    cmap = plt.cm.get_cmap('viridis', 3)
+    miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual = get_constants(source)
+
+    instrument = 'NIRSpec'
+    instr_dir = nir_dir
+    norm = False
+    cube_handler = ch.CubeHandler(instrument=instrument, instr_dir=instr_dir)
+    cube_handler.annuluscoords_dict = annuluscoords_dict
+    spec_cube = cube_handler.extract_aperture(norm=norm)
+    binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
+
+    # position = '_nearonsource'
+    position = '_nearonsource_update'
+    position = '_midsource'
+    # position = '_onsource'
+    spectrum = binned_spec[position]
+
+    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
+    if instrument == 'NIRSpec':
+        datahandler_hh26.centers = nirspec_centers_manual
+        OPR = True
+    
+    fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+    for i,A_k in enumerate([datahandler_hh26.A_ks['HH26'] - 2*datahandler_hh26.sigma_A_ks['HH26'], datahandler_hh26.A_ks['HH26'], datahandler_hh26.A_ks['HH26'] + 2*datahandler_hh26.sigma_A_ks['HH26']]):
+        datahandler_hh26.A_ks['HH26'] = A_k
+        int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='montecarlo',
+                                                                    wavelengths=spectrum[0],
+                                                                    flux=spectrum[1])
+        diagram = rd.RotationDiagram(position=position+'_'+instrument, plots=False)
+        fitparameters, N_total, E_upper, Nu_gu_transitions, Nu_gu_transitions_unc, fit_curve = diagram.montecarlo_rotationdiagram(datahandler_hh26.centers, int_fluxes, int_flux_unc, savestr=f'run_{i}', OPR=OPR, N=100)
+
+        mean_Nu_gu = np.nanmedian(Nu_gu_transitions, axis=0)
+        error_Nu_gu = np.nanmax(Nu_gu_transitions_unc, axis=0) *3
+        ax.errorbar(E_upper[0,:]/1.38e-16, mean_Nu_gu, yerr=error_Nu_gu, label=f'A_k = {A_k:.2f}', fmt='o', markersize=5, capsize=3, markerfacecolor=cmap.colors[i], markeredgecolor='k', color='k')
+        
+        for j in range(len(fitparameters)):
+            ax.plot(E_upper[j,:]/1.38e-16, fit_curve[j,:], label='Fit curve', color=cmap.colors[i], alpha=0.02)
+    ax.set_xlabel('$E_{\mathrm{u}}$ [K]')
+    ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$')
+    fig = categorical_sequential_colorbar(fig, ['A$_k$-2$\sigma$', 'A$_k$', 'A$_k$+2$\sigma$'], cmap)
+    # plt.tight_layout()
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/montecarlo_{source}{position}.png', bbox_inches='tight')
+    plt.show()
 
     
 def select_continuum_channels(wvl, flux, num_windows:int, pctile_upper:float=95, pctile_lower:float=70):
@@ -312,8 +385,8 @@ def silicate_extinction(source:str, *args, **kwargs):
     return Ak_lower_limit, Ak_upper_limit
 
 
-def plot_interactive_nirspec(position:str='_onsource'):
-    ''' Make interactive plotly plot of the NIRSpec spectrum. '''
+def plot_nirspec_spectrum(position:str='_onsource'):
+    ''' Make plot of the NIRSpec spectrum. '''
     source = 'HH26'
     binned_spec = aperture_int_flux(source, 'NIRSpec')[0]
     wvl = binned_spec[position][0]
@@ -333,7 +406,7 @@ def plot_interactive_nirspec(position:str='_onsource'):
     for line, center in lines.items():
         fig.add_vline(x=center, line_dash='dash', line_color='red', annotation_text=line)
     fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
-    fig.show()
+    # fig.show()
 
 def plot_miri_spectrum(source:str, position:str='_onsource'):
     ''' Plot the MIRI spectrum. '''
@@ -351,20 +424,35 @@ def plot_miri_spectrum(source:str, position:str='_onsource'):
     # fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
     fig.show()
 
+def get_aperture_offsets(source) -> tuple[float,float]:
+    ''' Get offset of aperture center from onsource coordinates, so we can draw the circles using offset on the figures. '''
+    from astropy.coordinates import SkyCoord
+    coords = get_constants(source)[2]
+    onsource_coords = coords['_onsource']
+    onsource_obj = SkyCoord(onsource_coords, frame='fk5')
+    onsource_deg = (onsource_obj.ra.deg, onsource_obj.dec.deg)
+
+    offsets = np.zeros((len(coords), 2))
+    for i, (position, coord) in enumerate(coords.items()):
+        source_coords_wcs = coord
+        skycoords_obj = SkyCoord(source_coords_wcs, frame='fk5')
+        source_coords_deg = (skycoords_obj.ra.deg, skycoords_obj.dec.deg) 
+        offsets[i,0] = (source_coords_deg[0]-onsource_deg[0])*3600
+        offsets[i,1] = (source_coords_deg[1]-onsource_deg[1])*3600
+    return offsets
+
+
 def main():
     import warnings
     warnings.filterwarnings("ignore")
     set_defaults()
 
     # aperture_montecarlo('HH26', 'NIRSpec')
+    montecarlo_figure('HH26', '_nearonsource_update')
 
-    plot_miri_spectrum('HH26', position='_offsource')
-    # plot_interactive_nirspec(position='_nearonsource')
-    # plot_interactive_nirspec(position='_offsource')
-    # plot_interactive_nirspec(position='_onsource')
-    # plot_interactive_nirspec(position='_nearoffsource')
-
-        
+    # plot_miri_spectrum('HH26', position='_offsource')
+    # plot_nirspec_spectrum(position='_nearonsource_update')
+  
 if __name__ == '__main__':
     main()
     
