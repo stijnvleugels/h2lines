@@ -44,7 +44,6 @@ class DataHandling:
                                                   'IRAS':1.16, 
                                                   'HH48':0.336}  )                 # extinction in K-band for each source; Antoniucci et al. 2008 / Davis et al. 2011 for HH26, Sturm et al. for HH48
     sigma_A_ks: dict = field(default_factory = lambda: {'HH26':0.672, 
-                                                        # 'HH26':0.3,
                                                         'CED':0.672, 
                                                         'IRAS':0.672, 
                                                         'HH48':0.03}  )            # uncertainty on extinction in K-band for each source; see the same refs
@@ -62,12 +61,24 @@ class DataHandling:
                                                      'Brackett gamma':[-1000, -600, -300, 400, 800],
                                                      'Na I doublet1':[-1000, -600, -300, 800, 1000],
                                                      'Na I doublet2':[-1000, -600, 400, 800],
-                                                     '(1,0) S(0)':[-1000, -600, -300, 400, 800],
-                                                     '(1,0) S(1)':[-1000, -600, -300, 400, 800],
-                                                     '(1,0) S(2)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) S(3)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) S(4)':[-1000, -600, -400, 400, 800],
-                                                     '(1,0) S(5)':[-1000, -600, -400, 400, 800],
+                                                    #  '(1,0) S(0)':[-1000, -650, -450, -250, 250, 500, 700, 1000], # midsource
+                                                    #  '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
+                                                    #  '(1,0) S(2)':[-1000, -600, -450, -350, 200, 400, 800],
+                                                    #  '(1,0) S(3)':[-1000, -600, -350, 300, 600, 800],
+                                                    #  '(1,0) S(4)':[-700, -500, -275, 225, 550, 800],
+                                                    #  '(1,0) S(5)':[-1000, -600, -325, 225, 300, 600],
+                                                    #  '(1,0) S(0)':[-1000, -650, -450, -250, 225, 500, 700, 1000], # onsource update
+                                                    #  '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
+                                                    #  '(1,0) S(2)':[-1000, -600, -450, -300, 250, 400, 600, 800],
+                                                    #  '(1,0) S(3)':[-1000, -600, -325, 250, 600, 800],
+                                                    #  '(1,0) S(4)':[-700, -500, -400, 225, 550, 800],
+                                                    #  '(1,0) S(5)':[-1000, -600, -325, 225, 350, 600, 900],
+                                                     '(1,0) S(0)':[-1000, -650, -450, -250, 225, 500, 700, 1000], # midsource update
+                                                     '(1,0) S(1)':[-1000, -600, -400, -300, 200, 500, 700],
+                                                     '(1,0) S(2)':[-1000, -600, -450, -300, 200, 400, 600, 800, 1000],
+                                                     '(1,0) S(3)':[-1000, -600, -325, 250, 600, 800],
+                                                     '(1,0) S(4)':[-1000, -700, -500, -250, 225, 550, 800],
+                                                     '(1,0) S(5)':[-1000, -600, -325, 225, 350, 600, 900],
                                                      '(1,0) O(2)':[-1000, -600, -400, 200, 600],
                                                      '(1,0) O(3)':[-1000, -600, -400, 300, 600],
                                                      '(1,0) O(4)':[-1000, -600, -400, 300, 600],
@@ -239,13 +250,15 @@ class DataHandling:
         try: 
             # p0 is initial guesses, bounds has boundaries for [mutliplication constant, mean, sigma] (in order)
             fitparameters, covariance = curve_fit(self.Gauss, line_v, line_reg_flux, sigma=uncertainty,
-                                            p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,70]), absolute_sigma=True) 
+                                            # p0=[50,0,50], bounds = ([0,-70,20],[+np.inf,+70,70]), absolute_sigma=True) 
+                                            p0=[50,0,50], bounds = ([0,-100,20],[+np.inf,+50,70]), absolute_sigma=True) 
             fitstd = np.sqrt(np.diag(covariance))
 
-            # peak of the gaussian must be at least 3 sigma higher than the uncertainty around the center of the line or sigma/mu not too close to the bound
-            if fitparameters[0] < 5*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1 or fitparameters[1] > 69.9 or fitparameters[1] < -69.9: 
+            # peak of the gaussian must be at least 5 sigma higher than the uncertainty around the center of the line or sigma/mu not too close to the bound
+            if fitparameters[0] < 3*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1 or fitparameters[1] > 49.9 or fitparameters[1] < -99.9: 
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
+                print(f'Fit rejected for {self.transition} at {self.centers[self.transition]:.3f} micron')
             else:
                 pass
         except (RuntimeError, ValueError) as e: # raised if the fit does not converge
@@ -257,7 +270,7 @@ class DataHandling:
         fit_flux = self.Gauss(fit_v, *fitparameters)
         uncertainty_gauss = self.get_gauss_uncertainty(fit_v, fit_flux, *fitparameters, *fitstd) # this is the uncertainty on each channel of the gaussian
 
-        # if not self.muteplots:
+        # # if not self.muteplots:
         # fig, ax = plt.subplots()
         # ax.set_title(f'{self.transition} at {self.centers[self.transition]:.3f} micron')
         # ax.step(line_v,line_reg_flux, where='mid')
@@ -269,8 +282,8 @@ class DataHandling:
         # ax.legend()
         # plt.tight_layout()
         # plt.show()
-        # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
-        # plt.clf()
+        # # plt.savefig(f"{self.exdir}/figures/{self.source}/{self.transition}/{self.position}.png", dpi=40)
+        # plt.close(fig)
  
         blueshift = fitparameters[1] # km/s
         sigma = fitparameters[2] # km/s
@@ -320,7 +333,7 @@ class DataHandling:
         return a*x + b
     
     @CatchFileNotFoundError
-    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=100, jit_std:int=1, spline_order:int=2):
+    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=100, jit_std:float=1.0, spline_order:int=2):
         ''' Fit a spline to the continuum:
             - jitter around the given knots jit_num times to get a distribution of continuum anchor points.
             - Note that the anchor points can also be between wavelength channels, as the spectrum is interpolated. 
@@ -331,9 +344,6 @@ class DataHandling:
         flux_cont_subtracted = np.zeros((jit_num, len(flux_region))) # array to store the jittered continuum fits
         stepsize_v = np.mean(np.diff(v_region)) 
 
-        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        # ax.step(v_region, flux_region, label='spectrum', where='mid')
-
         for n in range(jit_num): # jitter the knots and fit a spline to the jittered knots
             jitter = np.random.normal(loc=0, scale=jit_std*stepsize_v, size=len(knots_v)) # jitter the knots
             jittered_knots = np.unique( np.clip(knots_v+jitter, np.min(v_region), np.max(v_region)).astype(int) )
@@ -342,27 +352,15 @@ class DataHandling:
             contfit_jit = spline_jit(v_region) # evaluate the spline at the original wavelengths to subtract it
             flux_cont_subtracted[n,:] = flux_region - contfit_jit
 
-            # ax.scatter(jittered_knots, flux_interpolator(jittered_knots), color='red', alpha=0.1, zorder=1)
-            # ax.plot(v_region, contfit_jit, color='green', alpha=0.1, zorder=0)
-
-        # ax.set_xlabel('velocity (km/s)')
-        # plt.savefig(f'{self.exdir}/figures/splinefit_allsplines/{self.transition}/{self.position}.png')
-        # plt.clf()
-
         # get continuum fit and its uncertainty (with np.std, despite the fact that the distribution is not Gaussian)
         spline = make_interp_spline(knots_v, flux_interpolator(knots_v), k=spline_order)
         contfit = spline(v_region)
-        contfit_err = np.std(flux_cont_subtracted, axis=0)
+        # contfit_err = np.std(flux_cont_subtracted, axis=0)
 
-        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        # # ax.step(v_region, flux_region-contfit, label='spectrum', where='mid')
-        # ax.step(v_region, flux_region, label='spectrum', where='mid')
-        # ax.scatter(knots_v, flux_interpolator(knots_v), color='red', alpha=0.9, zorder=1)
-        # ax.fill_between(v_region, flux_region-contfit_err, flux_region+contfit_err, alpha=0.5)
-        # ax.legend()
-        # ax.set_xlabel('velocity (km/s)')
-        # # plt.savefig(f'{self.exdir}/figures/splinefit/{self.transition}/{self.position}.png')
-        # plt.close()
+        pctile16 = np.percentile(flux_cont_subtracted, 16, axis=0)
+        pctile84 = np.percentile(flux_cont_subtracted, 84, axis=0)
+        flux_region_sub = flux_region - contfit
+        contfit_err = np.mean( [np.abs(pctile16 - flux_region_sub), np.abs(pctile84 - flux_region_sub)], axis=0) # uncertainty is not symmetric but needs to be for propagation so estimate with median
 
         return contfit, contfit_err
 

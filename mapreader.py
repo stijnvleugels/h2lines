@@ -96,7 +96,7 @@ def shift_to_sys_v(blueshifts, inclination:float=40):
     ''' Shift blueshift images to systemic velocity. 
         Takes blueshifts in km/s (because this is what system_v has as units), inclination in degrees.
     '''
-    system_v = 25 # hardcoded value for systemic velocity: this is where I fit lines in the full codebase
+    system_v = 9.9 # hardcoded value for systemic velocity: this is where I fit lines in the full codebase
     blueshifts -= system_v
     blueshifts /= np.cos(np.radians(inclination)) 
     return blueshifts

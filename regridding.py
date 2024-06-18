@@ -105,7 +105,7 @@ class Maps:
         for xpixel in range(intensity_map_shape[0]):
             for ypixel in range(intensity_map_shape[1]):
 
-                plots = False
+                plots = True
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -129,7 +129,8 @@ class Maps:
                                                                                         intensity_dict, 
                                                                                         intensity_unc_dict,
                                                                                         savestr=savestr,
-                                                                                        pixelsize=pixelsize
+                                                                                        pixelsize=pixelsize,
+                                                                                        OPR=False
                                                                                         )
 
                 fit_Ts[xpixel, ypixel] = fitparameters[1]

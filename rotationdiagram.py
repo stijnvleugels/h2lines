@@ -1,9 +1,11 @@
 from math import perm
+from tkinter import font
 import numpy as np
 import os
 import astropy.units as u
 import astropy.constants as c
 import matplotlib.pyplot as plt
+from regex import E
 from scipy.optimize import curve_fit
 from decorators import CatchFileNotFoundError
 import sys, os, io
@@ -106,7 +108,8 @@ class RotationDiagram:
                   This should be given if using the convolved line maps, since them FWHM is the same for all.
         '''
         if pixelsize is not None:
-            solid_angle = pixelsize **2 * (np.pi/180)**2 # in steradians
+            pixelsize_rad = pixelsize/3600 * np.pi/180 # convert arcsec to radians
+            solid_angle = pixelsize_rad**2
         else:
             aperture_size = np.pi * (0.75 / 3.5)**2 # NIRSpec aperture size is 0.75 arcsec
             conversion = 1/3600 * np.pi/180 # convert arcsec to radians
@@ -175,9 +178,9 @@ class RotationDiagram:
             Nu_gu_transitions.append(N_log) ; Nu_gu_transitions_unc.append(N_log_unc)
             
             if self.plots:
-                ax.errorbar(E_upper[-1] / 1.38e-16, N_log, color='C00', yerr=N_log_unc, ms=5, marker='o') # plot with erg units
+                ax.errorbar(E_upper[-1] / 1.38e-16, N_log, yerr=N_log_unc, fmt='o', markersize=5, capsize=3, markerfacecolor='k', markeredgecolor='k', color='k', linewidth=1) # plot with erg units
                 if np.isfinite(N_log):
-                    t = ax.text(E_upper[-1] / 1.38e-16, N_log, transition, ha='left', va='bottom', fontsize=9) #, backgroundcolor='white')
+                    t = ax.text(E_upper[-1] / 1.38e-16 + 100, N_log+0.1, transition, ha='left', va='bottom', fontsize=12)
 
         # convert to arrays, remove failed fits
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
@@ -189,14 +192,14 @@ class RotationDiagram:
         if OPR:
             fitparameters, covariance = curve_fit(self.Boltzmann_OPR, E_upper[permitted], Nu_gu_transitions[permitted], 
                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,8000,0]))  
+                                p0=[200,2000,0], bounds = ([0,0,-2],[+np.inf,15000,0]))  
         else:
             fitparameters, covariance = curve_fit(RotationDiagram.Boltzmann, E_upper[permitted], Nu_gu_transitions[permitted], 
                                                 sigma=Nu_gu_transitions_unc[permitted], absolute_sigma=True,
-                                                p0=[200,2000], bounds = ([0,0],[+np.inf,8000]))
+                                                p0=[200,2000], bounds = ([0,0],[+np.inf,10000]))
         fitstd = np.sqrt(np.diag(covariance))
         
-        if fitparameters[1] > 7900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
+        if fitparameters[1] > 14900: # the uncertainties are so small that I need this filter to reject bad fits and not use std of parameters for filter.
            fitparameters = (0, 0, -np.inf) ; fitstd = (0, 0, -np.inf)
         
         try:
@@ -213,23 +216,45 @@ class RotationDiagram:
             else:
                 fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
                 fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
-                ax.text(0.05,0.05,f'T = {fitparameters[1]:.0f} +/- {fitstd[1]:.0f} K\nN = {N_total:.2e} +/- {N_total_unc:.2e} 1/cm2', transform=ax.transAxes, ha='left', va='bottom')
+                T_fmt = fitparameters[1] ; T_unc_fmt = fitstd[1] 
+                ax.text(0.05, 0.125, fr'T = {T_fmt:.0f}  $\pm$ {T_unc_fmt:.0f} K ', transform=ax.transAxes, fontsize=14)
+                N_total_fmt = N_total / 1e20 ; N_total_unc_fmt = N_total_unc / 1e20
+                ax.text(0.05, 0.05, fr'N = ({N_total_fmt:.1f} $\pm$ {N_total_unc_fmt:.1f}) $\cdot 10^{{{20}}}$ cm$^{{{-2}}}$', transform=ax.transAxes, fontsize=14)
+                ax.add_patch(plt.Rectangle((0.03, 0.02), 0.5, 0.175, fill=True, facecolor='lightgrey', clip_on=False, transform=ax.transAxes, alpha=0.2, edgecolor='k', linewidth=1))
 
             boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
             ax.set_title(f'Rotation diagram for {self.position}')
             ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
-            ax.set_xlabel('Energy of upper level (K)')
-            ax.set_ylabel('$\ln(N_{\mathrm{upper}}$ / $g_{\mathrm{upper}})$')
-           
-            ax.legend()
-            # fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
-            if not os.path.exists(f"{self.exdir}/figures//{self.position}/{savestr}.png"):
-                fig.savefig(f"{self.exdir}/figures//{self.position}/{savestr}.png", dpi=100)
+            ax.set_xlabel('$E_{\mathrm{u}}$ [K]', fontsize=16)
+            ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$', fontsize=16)
+            ax.set_xlim(np.min(E_upper[permitted]) / 1.38e-16 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 800)
+            ax.set_ylim(np.min(Nu_gu_transitions[permitted]) , np.max(Nu_gu_transitions[permitted])+0.75)
+            ax.set_xticks(np.arange(np.min(E_upper[permitted]) / 1.38e-16 //1000 * 1000 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 801, 1000), fontsize=14)
+            ax.set_yticks(np.arange( int(np.min(Nu_gu_transitions[permitted])), int(np.max(Nu_gu_transitions[permitted])+0.75)+0.01, 2), fontsize=14)
+
+            fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
+            if self.position == '23,14':
+                ax.set_title('')
+                fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=500)
+            # if not os.path.exists(f"{self.exdir}/figures//{self.position}/{savestr}.png"):
+            #     fig.savefig(f"{self.exdir}/figures//{self.position}/{savestr}.png", dpi=100)
             # plt.show()
             plt.close(fig)
 
         if self.return_plot:
-            return fitparameters, N_total, E_upper[permitted], Nu_gu_transitions[permitted], Nu_gu_transitions_unc[permitted], self.Boltzmann_OPR(E_upper[permitted], *fitparameters)
+            E_return = np.zeros(E_upper.shape)
+            E_return[permitted] = E_upper[permitted]
+            E_return[~permitted] = np.nan
+            Nu_gu_return = np.zeros(Nu_gu_transitions.shape)
+            Nu_gu_return[permitted] = Nu_gu_transitions[permitted]
+            Nu_gu_return[~permitted] = np.nan
+            Nu_gu_unc_return = np.zeros(Nu_gu_transitions_unc.shape)
+            Nu_gu_unc_return[permitted] = Nu_gu_transitions_unc[permitted]
+            Nu_gu_unc_return[~permitted] = np.nan
+            Boltzmann_return = np.zeros(Nu_gu_transitions.shape)
+            Boltzmann_return[permitted] = self.Boltzmann_OPR(E_upper[permitted], *fitparameters)
+            Boltzmann_return[~permitted] = np.nan
+            return fitparameters, N_total, E_return, Nu_gu_return, Nu_gu_unc_return, Boltzmann_return 
 
         return fitparameters, fitstd, N_total, N_total_unc
     
