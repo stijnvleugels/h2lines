@@ -164,7 +164,7 @@ class RotationDiagram:
         self.set_OP_identifier(centers)           
 
         if self.plots:
-            fig, ax = plt.subplots(figsize = (8,6))
+            fig, ax = plt.subplots(figsize = (7,6))
         for transition in centers:
             E_upper.append( ((transition_properties[transition]['Eupper'] / u.cm * c.h * c.c).to(u.erg)).value) # store the erg value of the upper level energy
  
@@ -180,7 +180,10 @@ class RotationDiagram:
             if self.plots:
                 ax.errorbar(E_upper[-1] / 1.38e-16, N_log, yerr=N_log_unc, fmt='o', markersize=5, capsize=3, markerfacecolor='k', markeredgecolor='k', color='k', linewidth=1) # plot with erg units
                 if np.isfinite(N_log):
-                    t = ax.text(E_upper[-1] / 1.38e-16 + 100, N_log+0.1, transition, ha='left', va='bottom', fontsize=12)
+                    if transition[-4:] == 'S(1)':
+                        t = ax.text(E_upper[-1] / 1.38e-16 + 75, N_log+0.15, '0-0 '+transition[-4:], ha='left', fontsize=14)
+                    else:
+                        t = ax.text(E_upper[-1] / 1.38e-16 + 50, N_log+0.15, transition[-4:], ha='left', fontsize=14)
 
         # convert to arrays, remove failed fits
         permitted = np.isfinite(Nu_gu_transitions) # failed fits will give inf ln(Nu/gu)
@@ -217,28 +220,28 @@ class RotationDiagram:
                 fit_E = np.linspace(np.min(E_upper),np.max(E_upper),20)
                 fit_Nu_gu = RotationDiagram.Boltzmann(fit_E, *fitparameters)
                 T_fmt = fitparameters[1] ; T_unc_fmt = fitstd[1] 
-                ax.text(0.05, 0.125, fr'T = {T_fmt:.0f}  $\pm$ {T_unc_fmt:.0f} K ', transform=ax.transAxes, fontsize=14)
+                ax.text(0.05, 0.125, fr'T = {T_fmt:.0f}  $\pm$ {T_unc_fmt:.0f} K ', transform=ax.transAxes, fontsize=16)
                 N_total_fmt = N_total / 1e20 ; N_total_unc_fmt = N_total_unc / 1e20
-                ax.text(0.05, 0.05, fr'N = ({N_total_fmt:.1f} $\pm$ {N_total_unc_fmt:.1f}) $\cdot 10^{{{20}}}$ cm$^{{{-2}}}$', transform=ax.transAxes, fontsize=14)
-                ax.add_patch(plt.Rectangle((0.03, 0.02), 0.5, 0.175, fill=True, facecolor='lightgrey', clip_on=False, transform=ax.transAxes, alpha=0.2, edgecolor='k', linewidth=1))
+                ax.text(0.05, 0.05, fr'N = ({N_total_fmt:.1f} $\pm$ {N_total_unc_fmt:.1f}) $\cdot 10^{{{20}}}$ cm$^{{{-2}}}$', transform=ax.transAxes, fontsize=16)
+                ax.add_patch(plt.Rectangle((0.03, 0.02), 0.625, 0.175, fill=True, facecolor='lightgrey', clip_on=False, transform=ax.transAxes, alpha=0.2, edgecolor='k', linewidth=1))
 
             boltzmann_sigma = self.Boltzmann_sigma(fit_E, fitparameters[1], fitstd[0], fitstd[1]) # uncertainty on ln(Nu/gu)
             ax.set_title(f'Rotation diagram for {self.position}')
             ax.plot(fit_E / 1.38e-16, fit_Nu_gu, linestyle='dashed', color='grey', label='boltzmann')
             ax.set_xlabel('$E_{\mathrm{u}}$ [K]', fontsize=16)
             ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$', fontsize=16)
-            ax.set_xlim(np.min(E_upper[permitted]) / 1.38e-16 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 800)
+            ax.set_xlim(np.min(E_upper[permitted]) / 1.38e-16 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 500)
             ax.set_ylim(np.min(Nu_gu_transitions[permitted]) , np.max(Nu_gu_transitions[permitted])+0.75)
-            ax.set_xticks(np.arange(np.min(E_upper[permitted]) / 1.38e-16 //1000 * 1000 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 801, 1000), fontsize=14)
+            ax.set_xticks(np.arange(np.min(E_upper[permitted]) / 1.38e-16 //1000 * 1000, np.max(E_upper[permitted]) / 1.38e-16 + 501, 1000), fontsize=14)
             ax.set_yticks(np.arange( int(np.min(Nu_gu_transitions[permitted])), int(np.max(Nu_gu_transitions[permitted])+0.75)+0.01, 2), fontsize=14)
 
             fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
             if self.position == '23,14':
                 ax.set_title('')
                 fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=500)
+                plt.show()
             # if not os.path.exists(f"{self.exdir}/figures//{self.position}/{savestr}.png"):
             #     fig.savefig(f"{self.exdir}/figures//{self.position}/{savestr}.png", dpi=100)
-            # plt.show()
             plt.close(fig)
 
         if self.return_plot:

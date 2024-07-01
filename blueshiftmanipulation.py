@@ -1,4 +1,3 @@
-from re import U
 from matplotlib import axes
 import numpy as np
 from scipy.ndimage import rotate
@@ -8,6 +7,7 @@ from typing import Union
 from astropy.coordinates import SkyCoord
 from collections import defaultdict
 from regridding import get_source_pixel
+from scipy.optimize import curve_fit
 
 
 class BlueShifts:
@@ -107,10 +107,10 @@ class BlueShifts:
         median_vrads = np.nanmedian(self.blueshift_rot_crop, axis=0)
         distance = np.arange(-self.blueshift_rot_crop.shape[1]//2, self.blueshift_rot_crop.shape[1]//2) * pixelsize
         # only plot poins with at least 5 non-nan values along axis
-        valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=0) > 5
+        valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=0) > 7
         distance_valid = distance[valid_vrads]
         median_vrads_valid = median_vrads[valid_vrads]
-        ax.scatter(distance_valid, - median_vrads_valid + shift, **kwargs)
+        ax.scatter(distance_valid, - median_vrads_valid + shift, alpha=0.6, **kwargs)
 
         parabola_mask = (distance_valid > -800) & (distance_valid < 450) # plot parabola fit near the jet axis
         poly = np.polyfit(distance_valid[parabola_mask], median_vrads_valid[parabola_mask], 2,)
@@ -118,6 +118,10 @@ class BlueShifts:
         if np.isnan(poly).any():
             return ax
         ax.plot(distance_valid[parabola_mask], - np.polyval(poly, distance_valid[parabola_mask]) + shift, color=kwargs['color'], linewidth=3)
+        if shift < 0:
+            ax.text(800, np.median(- median_vrads_valid) + shift, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
+        else:
+            ax.text(800, np.median(- median_vrads_valid) + shift, fr'+{shift} km/s', fontsize=13, color=kwargs['color'])
         return ax
     
     def velocity_along(self, pixelsize:float, ax, shift:float, **kwargs):
@@ -126,7 +130,24 @@ class BlueShifts:
         # only include axes with at least 5 non-nan values
         valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=1) > 5
         distance = distance[valid_vrads]
-        ax.plot(distance, - np.nanmedian(self.blueshift_rot_crop, axis=1)[valid_vrads] + shift, **kwargs)
+        velocities = - np.nanmedian(self.blueshift_rot_crop, axis=1)[valid_vrads] + shift
+        ax.scatter(distance, velocities, alpha=0.6, **kwargs)
+
+        if shift==-30: 
+            ax.text(1250, velocities[-1] - 17, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
+        elif shift == -10:
+            ax.text(1250, velocities[-1] + 5, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
+        else:
+            ax.text(1250, velocities[-1], fr'+{shift} km/s', fontsize=13, color=kwargs['color'])
+
+        # poly = np.polyfit(distance, velocities, 2,)
+        # ax.plot(distance, - np.polyval(poly, distance) + shift, color=kwargs['color'], linewidth=2)
+        plot_dists = np.linspace(np.min(distance), np.max(distance), 50)
+        if shift == 15:
+            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(-20,1/1000, 10), bounds=([-100, 0, -100], [1000, np.inf, 100]))
+        else:
+            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(5,1/100, 50))
+        ax.plot(plot_dists, fit[0][0]*np.exp(-fit[0][1]*plot_dists) + fit[0][2], color=kwargs['color'], linewidth=2)
         return ax
 
 

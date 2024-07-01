@@ -61,24 +61,22 @@ class DataHandling:
                                                      'Brackett gamma':[-1000, -600, -300, 400, 800],
                                                      'Na I doublet1':[-1000, -600, -300, 800, 1000],
                                                      'Na I doublet2':[-1000, -600, 400, 800],
-                                                    #  '(1,0) S(0)':[-1000, -650, -450, -250, 250, 500, 700, 1000], # midsource
-                                                    #  '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
-                                                    #  '(1,0) S(2)':[-1000, -600, -450, -350, 200, 400, 800],
-                                                    #  '(1,0) S(3)':[-1000, -600, -350, 300, 600, 800],
-                                                    #  '(1,0) S(4)':[-700, -500, -275, 225, 550, 800],
-                                                    #  '(1,0) S(5)':[-1000, -600, -325, 225, 300, 600],
-                                                    #  '(1,0) S(0)':[-1000, -650, -450, -250, 225, 500, 700, 1000], # onsource update
-                                                    #  '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
-                                                    #  '(1,0) S(2)':[-1000, -600, -450, -300, 250, 400, 600, 800],
-                                                    #  '(1,0) S(3)':[-1000, -600, -325, 250, 600, 800],
-                                                    #  '(1,0) S(4)':[-700, -500, -400, 225, 550, 800],
+
+                                                     '(1,0) S(0)':[-1000, -650, -450, -250, 250, 500, 700, 1000], # defaults for midsource
+                                                     '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
+                                                     '(1,0) S(2)':[-1000, -800, -600, -450, -350, 175, 375, 700],
+                                                     '(1,0) S(3)':[-1000, -600, -350, 300, 600, 800],
+                                                     '(1,0) S(4)':[-700, -500, -275, 225, 550, 800],
+                                                     '(1,0) S(5)':[-900, -750, -600, -325, 200, 350, 600, 900],
+ 
+                                                    #  '(1,0) S(0)':[-1000, -650, -450, -300, 225, 500, 700, 1000], # onsource_update: use these instead; visual inspection
+                                                    #  '(1,0) S(2)':[-1000, -800, -600, -450, -300, 200, 400, 700, 900],
+                                                    #  '(1,0) S(4)':[-900, -700, -500, -250, 200, 550, 800],
                                                     #  '(1,0) S(5)':[-1000, -600, -325, 225, 350, 600, 900],
-                                                     '(1,0) S(0)':[-1000, -650, -450, -250, 225, 500, 700, 1000], # midsource update
-                                                     '(1,0) S(1)':[-1000, -600, -400, -300, 200, 500, 700],
-                                                     '(1,0) S(2)':[-1000, -600, -450, -300, 200, 400, 600, 800, 1000],
-                                                     '(1,0) S(3)':[-1000, -600, -325, 250, 600, 800],
-                                                     '(1,0) S(4)':[-1000, -700, -500, -250, 225, 550, 800],
-                                                     '(1,0) S(5)':[-1000, -600, -325, 225, 350, 600, 900],
+
+                                                    #  '(1,0) S(2)':[-1000, -600, -450, -300, 200, 400, 600, 800, 1000],  # midsource_update: use these instead; visual inspection
+                                                    #  '(1,0) S(4)':[-1000, -700, -500, -250, 225, 550, 800],
+
                                                      '(1,0) O(2)':[-1000, -600, -400, 200, 600],
                                                      '(1,0) O(3)':[-1000, -600, -400, 300, 600],
                                                      '(1,0) O(4)':[-1000, -600, -400, 300, 600],
@@ -333,7 +331,7 @@ class DataHandling:
         return a*x + b
     
     @CatchFileNotFoundError
-    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=100, jit_std:float=1.0, spline_order:int=2):
+    def get_continuum_splinefit(self, knots_v, v_region, flux_region, jit_num:int=100, jit_std:float=1.5, spline_order:int=2):
         ''' Fit a spline to the continuum:
             - jitter around the given knots jit_num times to get a distribution of continuum anchor points.
             - Note that the anchor points can also be between wavelength channels, as the spectrum is interpolated. 
@@ -446,7 +444,7 @@ class DataHandling:
             domain = np.abs(velocities) < self.uncertaintywindow_width 
             region_v = velocities[domain] ; region_flux = flux[domain] ; region_extinction_unc = extinction_unc[domain]
 
-            continuumflux, continuumflux_unc = self.get_continuum_splinefit(self.knots_v[transition], region_v, region_flux, spline_order=spline_order, jit_num=100)
+            continuumflux, continuumflux_unc = self.get_continuum_splinefit(self.knots_v[transition], region_v, region_flux, spline_order=2, jit_num=200)
             region_flux -= continuumflux
             
             ### Gaussian fit and integrated flux 

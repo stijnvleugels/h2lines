@@ -1,4 +1,4 @@
-from matplotlib import markers
+from matplotlib import cm, markers
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.style as style
@@ -30,13 +30,13 @@ def get_constants(source) -> tuple[str, str, dict, dict]:
     if source == 'HH26':
         miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_HH26'
         nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
-        annuluscoords_dict = {   "_onsource":"5h46m03.631s -0d14m49.521s", 
+        annuluscoords_dict = {  "_onsource":"5h46m03.631s -0d14m49.521s", 
                                 "_offsource":"5h46m03.707s -0d14m48.354s",
                                 # "_nearonsource":"5h46m03.658s -0d14m49.000s",	
-                                "_nearonsource_update":"5h46m03.643s -0d14m49.300s",
-                                "_nearonsource_update2":"5h46m03.654s -0d14m49.170s",
-                                "_midsource_update":"5h46m03.670s -0d14m48.950s",
+                                "_nearonsource_update":"5h46m03.647s -0d14m49.275s",
+                                # "_nearonsource_update2":"5h46m03.654s -0d14m49.170s",
                                 "_midsource":"5h46m03.660s -0d14m49.070s",
+                                "_midsource_update":"5h46m03.667s -0d14m48.953s",
                                 "_nearoffsource":"5h46m03.684s -0d14m48.700s",
                             } 
     elif source == 'IRAS':
@@ -209,20 +209,25 @@ def aperture_montecarlo(source:str, position:str):
 def format_results(median_OPR, upper_error_OPR, lower_error_OPR, median_T, upper_error_T, lower_error_T, median_N, upper_error_N, lower_error_N):
     ''' Format the montecarlo results to nice strings that can be written in super / subscript in the plot '''
     median_OPR = str( np.round(median_OPR, 2) )
-    upper_error_OPR = '+' + str( np.round(upper_error_OPR, 2) )
-    lower_error_OPR = '-' + str( np.round(lower_error_OPR, 2) )
+    if len(median_OPR) == 3: median_OPR += '0' # add a zero if there is only one decimal
+    # round upwards for the error
+    upper_error_OPR = '+' + str( np.ceil(upper_error_OPR*100)/100 )
+    lower_error_OPR = '-' + str( np.ceil(lower_error_OPR*100)/100 )
+    # upper_error_OPR = '+' + str( np.round(upper_error_OPR, 2) )
+    # lower_error_OPR = '-' + str( np.round(lower_error_OPR, 2) )
     median_T = str( int(median_T // 100 * 100) ) # round to nearest 100 K
     upper_error_T = '+' + str( int(upper_error_T // 100 * 100) )
     lower_error_T = '-' + str( int(lower_error_T // 100 * 100) )
-    median_N = str( np.round(median_N/ 10**19, 1) ) 
-    upper_error_N = '+' + str( np.round(upper_error_N/ 10**19, 1) )
-    lower_error_N = '-' + str( np.round(lower_error_N/ 10**19, 1) )
+    median_N = str( np.round(median_N/ 10**18, 1) ) 
+    upper_error_N = '+' + str( np.round(upper_error_N/ 10**18, 1) )
+    lower_error_N = '-' + str( np.round(lower_error_N/ 10**18, 1) )
     return median_OPR, upper_error_OPR, lower_error_OPR, median_T, upper_error_T, lower_error_T, median_N, upper_error_N, lower_error_N	
 
 def montecarlo_figure(source:str, position:str):
     ''' Make a figure of the montecarlo run for the OPR. '''
     from figs import categorical_sequential_colorbar
-    cmap = plt.cm.get_cmap('viridis', 3)
+    cmap = plt.cm.get_cmap('YlOrBr_r', 4)
+    cmap.colors = cmap(np.arange(0,cmap.N))
     miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual = get_constants(source)
 
     instrument = 'NIRSpec'
@@ -233,14 +238,13 @@ def montecarlo_figure(source:str, position:str):
     spec_cube = cube_handler.extract_aperture(norm=norm)
     binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
     spectrum = binned_spec[position]
-    # cube_handler.write_1d_to_txt(spectrum[0], spectrum[1], f'{source}{position}_{instrument}')
 
     datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
     if instrument == 'NIRSpec':
         datahandler_hh26.centers = nirspec_centers_manual
         OPR = True
     
-    fig, ax = plt.subplots(1, 1, figsize=(7, 6))
+    fig, ax = plt.subplots(1, 1, figsize=(6, 6))
     for i,A_k in enumerate([datahandler_hh26.A_ks['HH26'] - 2*datahandler_hh26.sigma_A_ks['HH26'], datahandler_hh26.A_ks['HH26'], datahandler_hh26.A_ks['HH26'] + 2*datahandler_hh26.sigma_A_ks['HH26']]):
         datahandler_hh26.A_ks['HH26'] = A_k
         int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='montecarlo',
@@ -258,135 +262,103 @@ def montecarlo_figure(source:str, position:str):
         median_OPR = np.median(OPR_run)
         upper_error_OPR = np.percentile(OPR_run, 84) - median_OPR
         lower_error_OPR = median_OPR - np.percentile(OPR_run, 16)
-        ax.text(E_upper[0,0]/1.38e-16 + 500, mean_Nu_gu[0], fr'OPR = {median_OPR:.2f} $\pm$ {(upper_error_OPR + lower_error_OPR)/2:.2f}', fontsize=10)
+        # ax.text(E_upper[2,2]/1.38e-16 - 300, mean_Nu_gu[2] -0.4 + 0.02*i, fr'OPR = {median_OPR:.2f} $\pm$ {(upper_error_OPR + lower_error_OPR)/2:.2f}', fontsize=14, color=cmap.colors[i], horizontalalignment='center')
+        ax.text(E_upper[2,2]/1.38e-16 - 300, mean_Nu_gu[2] -0.5, fr'OPR = {median_OPR:.2f}', fontsize=14, color=cmap.colors[i], horizontalalignment='center')
+
+        if i == 2:
+            for j, linename in enumerate(datahandler_hh26.centers.keys()):
+                if linename[-4:] != 'S(0)':
+                    ax.text(E_upper[0,j]/1.38e-16, mean_Nu_gu[j]+error_Nu_gu[j] + 0.1, linename[-4:], fontsize=12)
         
     ax.set_xlabel('$E_{\mathrm{u}}$ [K]')
     ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$')
-    ax.set_xticks(np.arange(6500, 11000, 1000))
+    ax.set_xticks(np.arange(6500, 10750, 1000))
     # get yticks, ignore last one
     yticks = ax.get_yticks()[:-1]
     ax.set_yticks(np.arange(yticks[1], yticks[-1]+1, 1))
-    ax.set_xlim(6000, 13500)
+    ax.set_xlim(6000, 10750)
     current_ylim = ax.get_ylim()
-    ax.set_ylim(current_ylim[0]-1.5, current_ylim[1]+0.15)
-    ax.text(E_upper[0,-1]/1.38e-16 - 275, mean_Nu_gu[-1] + 0.26, '1-0 S(0)', fontsize=8)
-    for i, linename in enumerate(datahandler_hh26.centers.keys()):
-        if linename[-4:] == 'S(0)': continue
-        ax.text(E_upper[0,i]/1.38e-16 - 125, mean_Nu_gu[i]+0.27, linename[-4:], fontsize=8)
-    fig = categorical_sequential_colorbar(fig, [r'$\bar{\mathrm{A}}_k - 2\sigma$', r'$\bar{\mathrm{A}}_k$', r'$\bar{\mathrm{A}}_k +2\sigma$'], cmap)
-    # results = aperture_montecarlo(source, position)
-    results = (2.72, 0.02, 0.02, 1234, 1223, 1234, 1.23e19, 1.23e19, 1.23e19)
+    ax.set_ylim(current_ylim[0]-1.5, current_ylim[1]+0.2)
+    
+    fig = categorical_sequential_colorbar(fig, [r'$\bar{A}_\mathrm{K} - 2\sigma$', r'$\bar{A}_\mathrm{K}$', r'$\bar{A}_\mathrm{K} +2\sigma$'], cmap)
+    results = aperture_montecarlo(source, position)
+    # results = (2.72, 0.02123, 0.02123, 1234, 1223, 1234, 1.23e18, 1.23e19, 1.23e18)
     median_OPR, upper_error_OPR, lower_error_OPR, median_T, upper_error_T, lower_error_T, median_N, upper_error_N, lower_error_N = format_results(*results)
 
-    ax.text(0.05, 0.2, fr'OPR = {median_OPR} $^{{{upper_error_OPR}}}_{{{lower_error_OPR}}}$', transform=ax.transAxes, fontsize=14)
-    ax.text(0.05, 0.125, fr'T = {median_T} $^{{{upper_error_T}}}_{{{lower_error_T:}}}$ K', transform=ax.transAxes, fontsize=14)
-    ax.text(0.05, 0.05, fr'N = {median_N} $^{{{upper_error_N}}}_{{{lower_error_N}}} \cdot 10^{{{19}}}$ cm$^{{{-2}}}$', transform=ax.transAxes, fontsize=14)
-    ax.add_patch(plt.Rectangle((0.03, 0.02), 0.5, 0.25, fill=True, facecolor='lightgrey', clip_on=False, transform=ax.transAxes, alpha=0.2, edgecolor='k', linewidth=1))
+    ax.text(E_upper[0,-1]/1.38e-16 - 375, mean_Nu_gu[-1] + error_Nu_gu[-1] + 0.1, '1-0 S(0)', fontsize=12)
+    ax.text(0.05, 0.2, fr'OPR = {median_OPR} $^{{{upper_error_OPR}}}_{{{lower_error_OPR}}}$', transform=ax.transAxes, fontsize=16)
+    # ax.text(0.05, 0.2, fr'OPR = {median_OPR}', transform=ax.transAxes, fontsize=16)
+    ax.text(0.05, 0.125, fr'T = {median_T} $^{{{upper_error_T}}}_{{{lower_error_T:}}}$ K', transform=ax.transAxes, fontsize=16)
+    ax.text(0.05, 0.05, fr'N = {median_N} $^{{{upper_error_N}}}_{{{lower_error_N}}} \cdot 10^{{{18}}}$ cm$^{{{-2}}}$', transform=ax.transAxes, fontsize=16)
+    ax.add_patch(plt.Rectangle((0.03, 0.02), 0.65, 0.25, fill=True, facecolor='lightgrey', clip_on=False, transform=ax.transAxes, alpha=0.2, edgecolor='k', linewidth=1))
 
-    # it's nearly impossible to put custom superscript and subscript in a formatted string automatically as far as I can see. So let's just add that text later in powerpoint and not in Python.
     plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/montecarlo_{source}{position}.pdf', bbox_inches='tight')
     # plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/montecarlo_{source}{position}.png', bbox_inches='tight', dpi=700)
     plt.show()
 
+def OPR_figure(source:str):
+    ''' Make the paper figure that shows the OPR is lower further from the source. '''
+    from figs import categorical_sequential_colorbar
+    cmap = plt.cm.get_cmap('Greens_r', 5)
+    # get colors of cmap
+    cmap.colors = cmap(np.arange(0,cmap.N)) # we use a linearsegmented colormap so need to get the colors like this
     
-def select_continuum_channels(wvl, flux, num_windows:int, pctile_upper:float=95, pctile_lower:float=70):
-    ''' Select continuum channels (i.e. channels that do not contain the line), perform continuum fit. 
-        `pctile_upper`: top percentile of flux values to exclude most of the absorption
-        `pctile_lower`: bottom percentile of flux values to exclude most of the absorption
-        `num_windows`: number of windows to consider; within each window, the top pctile_upper and bottom pctile_lower of flux values are selected
-        Returns the continuum flux for each channel in v. '''
-    
-    begin = 0; end = 0 # to loop over the channels 
-    
-    # create boolean array with all continuum channels as True
-    window_channels = np.array(np.zeros(wvl.shape),dtype=bool) # all False; select the continuum pixels as True
-    region_split = np.linspace(np.min(wvl), np.max(wvl),num_windows) # the window boundaries
-    
-    for i in range(num_windows-1): # there are num_windows-1 regions
-        # don't select the windows that contain the line:
+    color_counter = -1
+    OPRs = ['2.49','2.71','3.00'] # measured using montecarlo approach, hardcode for figure layout stuff
+    offsets = [0.2, 0.2, 0.4]
+    miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual = get_constants(source)
 
-        # select potential continuum channels: take top pctile of values to exclude most of the absorption
-        window_start = region_split[i]
-        window_end = region_split[i+1]
-        window = (wvl > window_start) & (wvl < window_end)
-        flux_window = flux[window]
-                    
-        continuum_level_lower = np.percentile(flux_window,pctile_lower)
-        continuum_level_upper = np.percentile(flux_window,pctile_upper)
-        continuum_channels = (flux_window > continuum_level_lower) & (flux_window < continuum_level_upper)
+    cube_handler = ch.CubeHandler(instrument='NIRSpec', instr_dir=nir_dir)
+    cube_handler.annuluscoords_dict = annuluscoords_dict
+    spec_cube = cube_handler.extract_aperture(norm=False)
+    binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
 
-        # add the continuum channels as True to the boolean array
-        end += len(continuum_channels) # end index of the window
-        window_channels[begin:end] = continuum_channels
-        begin += len(continuum_channels) # begin index of the next window
-    
-    return window_channels
+    fig, ax = plt.subplots(1, 1, figsize=(6, 6))
+    for position in list(annuluscoords_dict.keys())[::-1]:
+        datahandler_hh26 = dh1d.DataHandling(position=position+'_NIRSpec', mute=True, muteplots=True, source=source)
+        datahandler_hh26.centers = nirspec_centers_manual
+        if position == '_midsource': # set knots for continuum subtraction depending on source
+            pass
+        elif position == '_nearonsource_update':
+            datahandler_hh26.knots_v['(1,0) S(0)'] = [-1000, -650, -450, -300, 225, 500, 700, 1000]
+            datahandler_hh26.knots_v['(1,0) S(2)'] = [-1000, -800, -600, -450, -300, 200, 400, 700, 900]
+            datahandler_hh26.knots_v['(1,0) S(4)'] = [-900, -700, -500, -250, 200, 550, 800]
+            datahandler_hh26.knots_v['(1,0) S(5)'] = [-1000, -600, -325, 225, 350, 600, 900]
+        elif position == '_midsource_update':
+            datahandler_hh26.knots_v['(1,0) S(2)'] = [-1000, -600, -450, -300, 200, 400, 600, 800, 1000]
+            datahandler_hh26.knots_v['(1,0) S(4)'] = [-1000, -700, -500, -250, 225, 550, 800]
+        else:
+            continue
+        color_counter += 1
 
-def silicate_extinction(source:str, *args, **kwargs):
-    ''' Measure the silicate extinction in the MIRI spectrum. 
-        Returns the optical depth at 9.7 micron and the Av and Ak upper and lower limits. 
-        The extinction is measured using the onsource position.
-        *args are passed to select_continuum_channels and should contain the number of windows to consider, kwargs can contain the pctile_upper and pctile_lower values.
-    '''
-    Av_over_Ak = 7.75
-    binned_spec = aperture_int_flux(source,'MIRI')[0]
-    wvl = binned_spec['_onsource'][0]
-    flux = binned_spec['_onsource'][1] # always use onsource position for silicate extinction fit, because the feature is not detected offsource
+        spectrum = binned_spec[position]
+        int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='montecarlo',
+                                                                        wavelengths=spectrum[0],
+                                                                        flux=spectrum[1])
+        diagram = rd.RotationDiagram(position='', plots=False)
+        diagram.return_plot = True
+        fitparameters, N_total, E_return, Nu_gu_return, Nu_gu_unc_return, Boltzmann_return = diagram.fit_rotationdiagram(datahandler_hh26.centers, int_fluxes, int_flux_unc, savestr=f'{position}', OPR=True)
 
-    continuum_fit_regions1 = ( (wvl > 4.9) & (wvl < 5.3) ) 
-    continuum_fit_regions2 = ( (wvl > 23.8) & (wvl < 23.9) )
-    continuum_fit_regions3 = ( (wvl > 25) & (wvl < 28) ) # manually defined three regions to fit the continuum
+        if color_counter == 2:
+            for j, linename in enumerate(datahandler_hh26.centers.keys()):
+                if linename[-4:] != 'S(0)':
+                    ax.text(E_return[j]/1.38e-16, Nu_gu_return[j]+Nu_gu_unc_return[j] + 0.1, linename[-4:], fontsize=12)
+        ax.errorbar(E_return/1.38e-16, Nu_gu_return, yerr=Nu_gu_unc_return, label=position, fmt='o', markersize=5, capsize=3, markerfacecolor=cmap.colors[color_counter], markeredgecolor='k', color='k', linewidth=1)
+        ax.plot(E_return/1.38e-16, Boltzmann_return, color=cmap.colors[color_counter], alpha=0.8)
+        ax.text(E_return[2]/1.38e-16 + 100, Nu_gu_return[2] - offsets[color_counter], f'OPR = {OPRs[color_counter]}', fontsize=14, color=cmap.colors[color_counter], horizontalalignment='center')
 
-    continuum_wvl = [] ; continuum_flux = []
-    for region in [continuum_fit_regions1, continuum_fit_regions2, continuum_fit_regions3]:
-        continuum_channels_mask = select_continuum_channels(wvl[region], flux[region], *args, **kwargs)
-        continuum_wvl.append(wvl[region][continuum_channels_mask])
-        continuum_flux.append(flux[region][continuum_channels_mask])
+    ax.set_xlabel('$E_{\mathrm{u}}$ [K]')
+    ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$')
+    ax.set_xticks(np.arange(6500, 10750, 1000))
+    ax.set_xlim(6050, 10800)
+    yticks = ax.get_yticks()[:-1]
+    ax.set_yticks(np.arange(yticks[1], yticks[-1]+1, 1))
+    ax.set_ylim(yticks[1]-0.2, yticks[-1]+0.4)
+    fig = categorical_sequential_colorbar(fig, [r'0.78', r'0.63', r'0.34'], cmap)
+    ax.text(E_return[-1]/1.38e-16 - 300, Nu_gu_return[-1] + Nu_gu_unc_return[-1] + 0.1, '1-0 S(0)', fontsize=12)
 
-    continuum_wvl = np.concatenate(continuum_wvl) ; continuum_flux = np.concatenate(continuum_flux)
-
-    continuum_fit = np.polyfit(continuum_wvl, continuum_flux, 3) # fit a 3rd order polynomial to the continuum
-    continuum = np.polyval(continuum_fit, wvl)
-    flux_norm = binned_spec['_onsource'][1] / continuum
-    tau = -np.log(flux_norm)
-
-    fig, ax = plt.subplots(1, 1, figsize=(12, 6))
-    ax.set_title('Silicate extinction fit')
-    ax.step(wvl, flux, where='mid')
-    ax.set_xlabel('Wavelength [micron]')
-    ax.set_ylabel('Flux [mJy]')
-    ax.plot(wvl, continuum, label='Continuum fit')
-    ax.set_xlim(5, 28)
+    plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/OPR_{source}.pdf', bbox_inches='tight')
     plt.show()
-
-    fig, ax = plt.subplots(1, 1, figsize=(12, 6))
-    ax.set_title('Silicate optical depth')
-    ax.step(wvl, tau, where='mid')
-    ax.axhline(0, color='k', linestyle='--')
-    ax.axvline(9.7, color='y', linestyle='--')
-    ax.set(xlabel='Wavelength [micron]', ylabel='Optical depth')
-    ax.invert_yaxis()
-    plt.show()
-
-    # measure optical depth around 9.7 micron
-    wvl_selection = (wvl > 9.6) & (wvl < 9.8)
-    tau_9_7 = np.mean(tau[wvl_selection])
-
-    Av_upper_limit = tau_9_7 * 18.5 # for the ISM
-    Av_lower_limit = tau_9_7 * 9 # for dense clouds
-
-    # convert to A_k 
-    Ak_upper_limit = Av_upper_limit / Av_over_Ak
-    Ak_lower_limit = Av_lower_limit / Av_over_Ak
-
-    print(f'Optical depth at 9.7 micron: {tau_9_7:.2f}')
-    print(f'Av upper limit: {Av_upper_limit:.2f} mag')
-    print(f'Av lower limit: {Av_lower_limit:.2f} mag')
-    print(f'A_k upper limit: {Ak_upper_limit:.2f} mag')
-    print(f'A_k lower limit: {Ak_lower_limit:.2f} mag')
-
-    return Ak_lower_limit, Ak_upper_limit
-
 
 def plot_nirspec_spectrum(position:str='_onsource'):
     ''' Make plot of the NIRSpec spectrum. '''
@@ -411,6 +383,8 @@ def plot_nirspec_spectrum(position:str='_onsource'):
     for line, center in lines.items():
         fig.add_vline(x=center, line_dash='dash', line_color='red', annotation_text=line)
     fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
+
+    print(get_aperture_offsets('HH26'))
     # fig.show()
 
 def plot_miri_spectrum(source:str, position:str='_onsource'):
@@ -452,15 +426,16 @@ def main():
     warnings.filterwarnings("ignore")
     set_defaults()
 
+    # run nearonsource update again but after changing ceiling so it gives 0.00 error!
     # montecarlo_figure('HH26', '_nearonsource_update')
     # montecarlo_figure('HH26', '_midsource')
-    # montecarlo_figure('HH26', '_nearonsource_update2')
-    montecarlo_figure('HH26', '_midsource_update')
-    # montecarlo_figure('HH26', '_onsource')
-    # montecarlo_figure('HH26', '_nearoffsource')
+    # montecarlo_figure('HH26', '_midsource_update')
+
+    OPR_figure('HH26')
 
     # plot_miri_spectrum('HH26', position='_offsource')
-    # plot_nirspec_spectrum(position='_nearoffsource')
+    # plot_nirspec_spectrum(position='_midsource')
+
   
 if __name__ == '__main__':
     main()

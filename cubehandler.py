@@ -129,8 +129,7 @@ class CubeHandler:
         # define variables based on instrument
         if self.instrument == 'NIRSpec':
             names = glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))
-            radius_scale = 2.0
-            # radius_scale = 3.0
+            # radius_scale = 4.0
             radius_scale = 3.5
 
         elif self.instrument == 'MIRI':
