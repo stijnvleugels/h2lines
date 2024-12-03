@@ -1,7 +1,10 @@
+'''
+This file contains a few functions that are best used as decorators e.g. to catch errors or profile functions.
+'''
+
 import os
 import functools
 from line_profiler import LineProfiler
-
 profiler = LineProfiler()
 
 def CatchFileNotFoundError(function):

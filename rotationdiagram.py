@@ -1,21 +1,17 @@
 from math import perm
 from tkinter import font
 import numpy as np
-import os
 import astropy.units as u
 import astropy.constants as c
 import matplotlib.pyplot as plt
 from regex import E
 from scipy.optimize import curve_fit
 from decorators import CatchFileNotFoundError
-import sys, os, io
+import os
 
-# suppress the output text of the hapi module upon import
-text_trap = io.StringIO()
-sys.stdout = text_trap
-from hapi import partitionSum
-sys.stdout = sys.__stdout__
-
+import contextlib
+with contextlib.redirect_stdout(None): # ignore hapi import print statements
+    from hapi import partitionSum
 
 class RotationDiagram:
     ''' Class to fit a Boltzmann distribution to a rotation diagram to calculate the temperature and column density. '''

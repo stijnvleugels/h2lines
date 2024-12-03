@@ -1,11 +1,14 @@
+'''
+This file contains the class to produce an interactive heatmap.
+Run it through the jupyter notebook run_app.ipynb because Dash prefers the notebook environment
+'''
+
 import base64
 from dash import Dash, dcc, html, Input, Output, no_update, callback
 import plotly.graph_objects as go
 import numpy as np
 import os
 import io
-import mapreader as mr
-
 
 class InteractiveHeatmap:
     ''' Class to make interactive heatmaps; hover over a pixel to see e.g. rotation diagram, or a line fit.
@@ -73,27 +76,6 @@ class InteractiveHeatmap:
             hoverinfo="none",
             hovertemplate=None,
         )
-
-        return fig
-    
-    def add_source_coordinates(self, fig:go.Figure, source_id:str, map_type:str) -> go.Figure:
-        ''' Add source coordinates to figure '''
-
-        ra = self.maps[source_id]['coordinates'][map_type]['ra'][0,:] # access using .item() because npzfile stores the dict as a numpy array
-        dec = self.maps[source_id]['coordinates'][map_type]['dec'][:,0]
-
-        source_pixel = mr.get_source_pixel(source_id, (ra, dec))
-        # get source coordinates in pixel coordinates
-        fig.add_trace(go.Scatter(x=[source_pixel[0]], y=[source_pixel[1]], mode='markers', marker=dict(color='green', size=10, symbol='circle'), text='source', hoverinfo='text'))
-        
-        # add legend to top left of plot so it doesn't overlap with colorbar
-        fig.update_layout(legend=dict(
-            yanchor="top",
-            y=0.99,
-            xanchor="left",
-            x=0.01
-        ))
-        fig.update_layout(showlegend=True)
 
         return fig
 

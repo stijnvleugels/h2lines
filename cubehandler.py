@@ -1,13 +1,17 @@
+''' 
+This file contains functions to handle NIRSpec/MIRI cubes and extract spectra from them. 
+Either as aperture extraction or by reading in separate channels. 
+'''
+
 import glob
 import os
 import numpy as np
+import matplotlib.pyplot as plt
 import pandas as pd
 import astropy.units as u
 from astropy.io import fits
 from astropy.wcs import WCS
 from astropy.coordinates import SkyCoord
-
-import matplotlib.pyplot as plt
 
 class CubeHandler:
     ''' Class for handling NIRSpec/MIRI cubes and extracting spectra from them. '''
@@ -19,7 +23,6 @@ class CubeHandler:
             - annuluscoords_dict (dict): dictionary with the positions and coordinates of the annulus in the format 
                                          {'_pos0': 'hhmmss.sss ddmmss.sss', '_pos1': 'hhmmss.sss ddmmss.sss', ...}
         '''
-
         self.instrument = instrument
         self.instr_dir = instr_dir
         self.annuluscoords_dict = annuluscoords_dict
@@ -47,32 +50,11 @@ class CubeHandler:
     def find_aperture_center(coords:str, he:fits.header.Header):
         ''' Find the center of the aperture in the image, given coordinates in the format 'hhmmss.sss ddmmss.sss' as str.
         '''
-
         w = WCS(he)
         coord = SkyCoord(coords, frame='fk5')
         xcent,ycent,_ = w.world_to_pixel(coord,0*u.m)
 
         return xcent,ycent
-
-    def intp_aperture(self, position1:str, position2:str, num_intp:int=10) -> None:
-        ''' Interpolate the aperture coordinates between two positions
-            `position1`, `position2`: positions in format 'hhmmss.sss ddmmss.sss'
-            `num_intp`: number of interpolated positions between the two positions
-            Saves the interpolated coordinates to `annuluscoords_dict` attribute
-        '''
-
-        annuluscoords_dict = {}
-
-        position1_obj = SkyCoord(position1, frame='fk5') ; position2_obj = SkyCoord(position2, frame='fk5')
-
-        dec_intp = np.linspace(position1_obj.dec, position2_obj.dec, num=num_intp)
-        ra_intp = np.linspace(position1_obj.ra, position2_obj.ra, num=num_intp)
-
-        # write interpolated coordinates to dictionary
-        for i, (ra, dec) in enumerate(zip(ra_intp, dec_intp)):
-            annuluscoords_dict[f"_pos{i}"] = f"{ra} {dec}"
-
-        self.annuluscoords_dict = annuluscoords_dict
 
     @staticmethod
     def rmask(im, r:float, xc:float, yc:float) -> np.ndarray:
@@ -129,7 +111,6 @@ class CubeHandler:
         # define variables based on instrument
         if self.instrument == 'NIRSpec':
             names = glob.glob(os.path.join(self.instr_dir,"*s3d.fits"))
-            # radius_scale = 4.0
             radius_scale = 3.5
 
         elif self.instrument == 'MIRI':
@@ -154,10 +135,6 @@ class CubeHandler:
                     spec = spec[wav < 2.9]
                     wav_copy = wav_copy[wav_copy < 2.9] # because after 3 micron it becomes insanely noisy, while the next detector also has it but with better SNR.
                 dic_cube_allcoords[position][f"ch{i+1}"] = (wav_copy, data, spec)
-
-            # dic_cube[f"ch{i+1}"] = (wav, data, spec)
-
-            # CubeHandler.wfits(data_masked, names[i].strip('.fits')+"data_masked"+position+".fits")
             
         if not norm:
             return dic_cube_allcoords

@@ -1,40 +1,38 @@
-''' This file contains code to regrid the maps to the lowest resolution channel, and to produce the line maps.
-    It also contains several functions to read in the stored maps after they are produced.
+''' 
+This file contains code to loop over pixels to create 2D maps of integrated flux, redshift, etc. in the Maps class.
+The Regridding class can be used to regrid the maps to the lowest resolution channel, and produce a 2D temperature map.
 '''
 
-
-from platform import system
-import sys
-from astropy.io import fits
+import os
+import glob
+from collections import defaultdict
 import numpy as np
+import matplotlib.pyplot as plt
 from numpy import mean, ndarray
-import cubehandler as ch
-from decorators import CatchFileNotFoundError
-import handler1d as dh1d
-from tqdm import tqdm
 from scipy.interpolate import RegularGridInterpolator
 from scipy.optimize import curve_fit
-import plotly.express as px
-import matplotlib.pyplot as plt
 from scipy.signal import convolve2d
+
+import cubehandler as ch
 import rotationdiagram as rd
 import astropy.units as u
-import os
+import handler1d as dh1d
+from decorators import CatchFileNotFoundError
+from tqdm import tqdm
+
 from astropy.modeling.models import Gaussian2D
 from astropy.convolution import Gaussian2DKernel
-from collections import defaultdict
-import glob
 from astropy.coordinates import SkyCoord
 
-# np.bool = np.bool_ # fix for plotly express 
-
 class Maps:
-    ''' Class to produce line intensity maps, blueshift maps etc.'''
+    ''' Class to produce line intensity maps, blueshift maps etc.
+        - filenames: list of filenames of the channel data (e.g., ch1-long, ch1-short etc. for MIRI MRS)
+        - linecenters: dict of transitions to use for the rotation diagram and their linecenters
+    '''
 
     def __init__(self, filenames, linecenters:dict) -> None:
         self.filenames = filenames
         self.linecenters = linecenters
-
 
     def get_channel_data(self, linecenter:float) -> tuple:
         ''' Get the data of the channel that contains the linecenter '''
@@ -52,20 +50,16 @@ class Maps:
         ra, dec = world_coords[0], world_coords[1]
         return ra, dec
 
-    def get_linemap(self, transition:str, linecenter:float, source:str) -> tuple:
-        ''' Get a map for a given linecenter (transition) - returning linefluxes, linefluxes_unc, blueshifts '''
-
+    def get_linemap(self, transition:str, linecenter:float, source:str, muteplots:bool) -> tuple:
+        ''' Get a map for a given linecenter (transition) - returning linefluxes, linefluxes_unc, blueshifts, sigmas and the coordinates of the map. '''
         wav, spec, he = self.get_channel_data(linecenter)
         ra, dec = self.get_coordinates(he)
         coordinates = {'ra': ra, 'dec': dec}
 
         datahandler_hh26_miri_perline = dh1d.DataHandling(centers={transition:linecenter},
-                                                          position=None, mute=True, source=source)
-        # datahandler_hh26_miri_perline.A_ks['HH26'] = 2 # pick some other A_k value to study its effect
-        
+                                                          position='', muteplots=muteplots, source=source)
         # TODO:
-        #   - this is more efficiently done with xarray because it lets me save the data in one array with labels
-
+        #   - this is more efficiently done with xarray because it lets me save the data in one array with labels?
         linefluxes = np.zeros_like(spec[0,:,:])
         linefluxes_unc = np.zeros_like(spec[0,:,:])
         blueshifts = np.zeros_like(spec[0,:,:])
@@ -78,19 +72,14 @@ class Maps:
                         linefluxes_unc[xpixel, ypixel] = 0
                         blueshifts[xpixel, ypixel] = np.NaN
                         continue
-                    datahandler_hh26_miri_perline.position = str(xpixel)+','+str(ypixel)
+                    datahandler_hh26_miri_perline.position = str(xpixel)+','+str(ypixel) # adjust name to save plots
                     int_fluxes, int_flux_unc, blueshift, sigma = datahandler_hh26_miri_perline.run_get_integrated_flux(uncertainty_method='easy',
                                                                                         wavelengths=wav,
                                                                                         flux=spec[:,xpixel,ypixel])
-
-                    if int_fluxes != {}:
-
-                        linefluxes[xpixel, ypixel] = int_fluxes[transition].value
-                        linefluxes_unc[xpixel, ypixel] = int_flux_unc[transition].value
-                        blueshifts[xpixel, ypixel] = blueshift[transition]
-                        sigmas[xpixel, ypixel] = sigma[transition]
-
-        blueshifts[blueshifts == 0] = np.NaN # set 0 values to NaNs
+                    if int_fluxes != {}: # if a line was detected
+                        linefluxes[xpixel, ypixel] = int_fluxes[transition].value ; linefluxes_unc[xpixel, ypixel] = int_flux_unc[transition].value
+                        blueshifts[xpixel, ypixel] = blueshift[transition] ; sigmas[xpixel, ypixel] = sigma[transition]
+        blueshifts[blueshifts == 0] = np.NaN # store blueshift 0s as NaNs because values around 0 are plausible for this quantity
         return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     
     def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3, pixelsize=None) -> tuple[np.ndarray, np.ndarray]:
@@ -138,7 +127,7 @@ class Maps:
 
         return fit_Ts, fit_Ns
     
-    def looptransitions_maps(self, source:str) -> tuple:
+    def looptransitions_maps(self, source:str, muteplots:bool=True) -> tuple:
         ''' Get maps for each transition; returns dict of maps for each of linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates (dict w/ the transitions as keys)'''
 
         linefluxes = {}
@@ -149,7 +138,7 @@ class Maps:
 
         print('Calculating line intensity maps...')
         for transition, linecenter in tqdm(self.linecenters.items()):
-            linefluxes[transition], linefluxes_unc[transition], blueshifts[transition], sigmas[transition], coordinates[transition] = self.get_linemap(transition, linecenter, source)
+            linefluxes[transition], linefluxes_unc[transition], blueshifts[transition], sigmas[transition], coordinates[transition] = self.get_linemap(transition, linecenter, source, muteplots)
 
         return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     

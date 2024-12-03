@@ -2,11 +2,11 @@ from matplotlib import cm, markers
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.style as style
+import matplotlib as mpl
 import handler1d as dh1d
 import cubehandler as ch
 import rotationdiagram as rd
 import plotly.express as px
-import matplotlib as mpl
 
 def set_defaults():
     ''' Set default values for matplotlib rcParams. '''
@@ -106,7 +106,7 @@ def aperture_int_flux(source, instrument_to_use):
 
         # get integrated fluxes for each position
         for position, spectrum in binned_spec.items():
-            datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=False, source=source)
+            datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, muteplots=False, source=source)
             if instrument == 'NIRSpec':
                 datahandler_hh26.centers = nirspec_centers_manual
                 OPR = True
@@ -150,7 +150,7 @@ def aperture_montecarlo(source:str, position:str):
     binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
     spectrum = binned_spec[position]
 
-    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
+    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, muteplots=True, source=source)
     datahandler_hh26.centers = nirspec_centers_manual
     
     OPRs = []
@@ -387,6 +387,14 @@ def plot_nirspec_spectrum(position:str='_onsource'):
     print(get_aperture_offsets('HH26'))
     # fig.show()
 
+    # get rotation diagram of this spectrum
+    datahandler_hh26 = dh1d.DataHandling(position=position+'_NIRSpec', muteplots=True, source='HH26')
+    datahandler_hh26.centers = { '(1,0) S(5)':1.8358, '(1,0) S(4)':1.8920, '(1,0) S(3)':1.9576, '(1,0) S(2)':2.0338, '(1,0) S(1)':2.1218, '(1,0) S(0)':2.2233 }
+    int_fluxes, int_flux_unc, blueshifts, sigmas = datahandler_hh26.run_get_integrated_flux(uncertainty_method='easy', wavelengths=wvl, flux=flux)
+    diagram = rd.RotationDiagram(position=position+'_NIRSpec', plots=True)
+    fitparameters, fitstd, N_total, N_total_unc = diagram.fit_rotationdiagram(datahandler_hh26.centers_valid, int_fluxes, int_flux_unc, savestr=position+'_NIRSpec', OPR=False)
+
+
 def plot_miri_spectrum(source:str, position:str='_onsource'):
     ''' Plot the MIRI spectrum. '''
     binned_spec = aperture_int_flux(source, 'MIRI')[0]
@@ -431,7 +439,8 @@ def main():
     # montecarlo_figure('HH26', '_midsource')
     # montecarlo_figure('HH26', '_midsource_update')
 
-    OPR_figure('HH26')
+    # OPR_figure('HH26')
+    plot_nirspec_spectrum(position='_onsource')
 
     # plot_miri_spectrum('HH26', position='_offsource')
     # plot_nirspec_spectrum(position='_midsource')
