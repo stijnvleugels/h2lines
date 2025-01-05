@@ -8,7 +8,9 @@ from astropy.coordinates import SkyCoord
 from collections import defaultdict
 from regridding import get_source_pixel
 from scipy.optimize import curve_fit
-
+from scipy.interpolate import interp1d
+import handler1d as dh1d
+from decorators import CatchFileNotFoundError
 
 class BlueShifts:
 
@@ -333,7 +335,6 @@ def plot_v_along(dict_maps_miri:dict, line:str,
     return ax
 
 
-
 def plot_v_profile(dict_maps_miri:dict, line:str, mode:str, shift:float=0.,
                      color:Union[str,None]=None, marker:Union[str,None]=None, ax:Union[axes.Axes,None]=None, angle:float=47) -> Union[axes.Axes,None]:
     ''' Plot velocity profile of given `line`, `mode` is either 'across' or 'along' the jet axis. '''
@@ -361,7 +362,61 @@ def plot_v_profile(dict_maps_miri:dict, line:str, mode:str, shift:float=0.,
 
     return ax
 
+def gaussian(x, a, x0, sigma):
+    return a*np.exp(-(x-x0)**2/(2*sigma**2))
 
+def miri_psf(wvl:float) -> float:
+    ''' Return MIRI PSF FWHM at given wavelength. '''
+    line_origin = (5,0.27)
+    line_end = (25, 1.0) # read off miri jwst docs linear psf plot
+    interp_psf = interp1d([line_origin[0], line_end[0]], [line_origin[1], line_end[1]], kind='linear')
+    return interp_psf(wvl)
 
+def natural_width(line:str, outflow_fwhm) -> float:
+    centers = dh1d.DataHandling().centers
+    line_wvl = centers[line]
+    miri_fwhm = miri_psf(line_wvl)
+    return np.sqrt(outflow_fwhm**2 - miri_fwhm**2)
 
+@CatchFileNotFoundError
+def fit_width_gaussians(dict_maps_miri:dict, line:str, angle:float=47, ax:Union[axes.Axes,None]=None):
+    ''' Fit gaussians perpendicular to the jet axis to find the natural width of the outflow. '''
+    distances = [] ; widths = []
+    line_img = dict_maps_miri['HH26']['linefluxes'][line]
+    ra = dict_maps_miri['HH26']['coordinates'][line]['ra'][0,:]
+    dec = dict_maps_miri['HH26']['coordinates'][line]['dec'][:,0]
+    source_pixel = get_source_pixel('HH26', (ra, dec))
+    pixel_size = np.abs(ra[1] - ra[0]) * 3600 # in arcsec
+
+    blueshift_obj = BlueShifts(line_img, source_pixel[0], source_pixel[1])
+    blueshift_obj.rotate_image(angle)
+    blueshift_obj.crop_to_outflow()
+
+    # fit gaussians perpendicular to the jet axis
+    for i in range(3,blueshift_obj.blueshift_rot_crop.shape[0]): # start at 3 to avoid region close to the object
+        column = blueshift_obj.blueshift_rot_crop[i,:]
+        if np.sum(~np.isnan(column)) < len(column)*.6: # bad fit when many nans
+            continue
+        column[np.isnan(column)] = 0
+        xdata = np.arange(len(column))
+        try:
+            popt, pcov = curve_fit(gaussian, xdata, column, p0=[np.nanmax(column), np.nanargmax(column), 1])
+        except RuntimeError:
+            continue
+        param_unc = np.sqrt(np.diag(pcov))
+        fig, ax = plt.subplots(1,1, figsize=(8,6))
+        ax.scatter(xdata, column, alpha=0.6)
+        ax.plot(xdata, gaussian(xdata, *popt), color='black', alpha=0.6)
+        if param_unc[2] > 0.75 or np.abs(popt[1] - blueshift_obj.blueshift_rot_crop.shape[1]//2) > 4:
+            plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/widthfits/{line}/FAIL_gaussian_fit_{line}_{i}.png')
+            plt.close(fig)
+            continue
+        plt.savefig(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/widthfits/{line}/gaussian_fit_{line}_{i}.png')
+        plt.close(fig)
+
+        outflow_fwhm = popt[2] * 2.355 * pixel_size # in arcsec
+        hwhm = natural_width(line, outflow_fwhm) / 2
+        distance = i * pixel_size
+        distances.append(distance) ; widths.append(hwhm)
+    return np.array(distances), np.array(widths)
 

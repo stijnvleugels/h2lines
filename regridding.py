@@ -6,6 +6,7 @@ The Regridding class can be used to regrid the maps to the lowest resolution cha
 import os
 import glob
 from collections import defaultdict
+from networkx import sigma
 import numpy as np
 import matplotlib.pyplot as plt
 from numpy import mean, ndarray
@@ -42,7 +43,7 @@ class Maps:
             wav, spec, he = ch.CubeHandler.read_channel(self.filenames[channel-1])
             channel += 1
         return wav, spec, he
-    
+
     def get_coordinates(self, he) -> tuple:
         ''' Get the coordinates of the channel that contains the linecenter '''
 
@@ -132,7 +133,7 @@ class Maps:
 
         linefluxes = {}
         linefluxes_unc = {}
-        blueshifts = {} 
+        blueshifts = {}
         sigmas = {}
         coordinates = {}
 
@@ -196,7 +197,7 @@ class Regridding(Maps):
         
         super().__init__(filenames, linecenters) # inherit from Maps class
         self.wav_spec_he = super().looptransitions_channeldata() # get the channel data for each transition
-        self.kernel_method = kernel_method 
+        self.kernel_method = kernel_method
         self.kernel_width = kernel_width
         self.intp_method = intp_method # interpolation method for regridding
         self.map_to_regrid = map_to_regrid
@@ -338,10 +339,12 @@ class Regridding(Maps):
         # loop assumes we decrease in resolution with each step (i.e. linecenter wavelengths are ordered)
         for transition in self.linecenters.keys():
             header = self.wav_spec_he[transition][2]
-            lineflux = self.dict_maps['linefluxes'][transition]
-            
-            if np.sum(lineflux == 0)/lineflux.size > 0.95: # line is not (well) detected in this channel
+            if transition == '(0,0) S(0)':
                 continue
+            # lineflux = self.dict_maps['linefluxes'][transition]
+            
+            # if np.sum(lineflux == 0)/lineflux.size > 0.95: # line is not (well) detected in this channel
+            #     continue
             
             # the grid
             world_coords = ch.CubeHandler.get_coordinates(header)
@@ -364,7 +367,7 @@ class Regridding(Maps):
         sigma_x_lowest, sigma_y_lowest = self.get_gauss_psf_width(self.lowest_res_transitions[0]) 
         self.sigma_x_lowest = sigma_x_lowest
         self.sigma_y_lowest = sigma_y_lowest
-        self.FWHM = 2*np.sqrt(2*np.log(2))*np.max([sigma_x_lowest, sigma_y_lowest]) # FWHM of the kernel in arcsec; fwhm=2*sqrt(2*ln(2))*sigma for a Gaussian. Assumes it's6 circular.
+        self.FWHM = 2*np.sqrt(2*np.log(2))*np.max([sigma_x_lowest, sigma_y_lowest]) # FWHM of the kernel in arcsec; fwhm=2*sqrt(2*ln(2))*sigma for a Gaussian. Assumes it's circular.
         print('Set FHWM to', self.FWHM, 'arcsec for transition')
         
         print(f'Lowest resolution channel found with resolution {header["CDELT2"]*3600:.3f} arcsec/pixel. {lowest_res_transitions} are in the reference channel.')
@@ -610,10 +613,10 @@ def map_to_var(source:str) -> tuple[dict, dict, tuple]:
         Return dict of MIRI and NIRSPEC maps and source coordinates in degrees. '''
     dict_maps_miri, dict_maps_nirspec = read_stored_maps(source=source)
     source_coords = get_source_coords(source)
-    for source in dict_maps_miri.keys():
-        if source == 'HH26':
-            for key in dict_maps_miri[source]['blueshifts'].keys():
-                dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key], inclination=40)
-            for key in dict_maps_nirspec[source]['blueshifts'].keys():
-                dict_maps_nirspec[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_nirspec[source]['blueshifts'][key], inclination=40)
+    # for source in dict_maps_miri.keys():
+    #     if source == 'HH26':
+    #         for key in dict_maps_miri[source]['blueshifts'].keys():
+    #             dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key], inclination=40)
+    #         for key in dict_maps_nirspec[source]['blueshifts'].keys():
+    #             dict_maps_nirspec[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_nirspec[source]['blueshifts'][key], inclination=40)
     return dict_maps_miri, dict_maps_nirspec, source_coords

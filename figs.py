@@ -5,14 +5,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 import warnings
 import os
-
 from scipy.optimize import curve_fit
-
-import cubehandler as ch
 import handler1d as h1d
 import apertures as ap
+import regridding as rg
 from regridding import map_to_var, get_offset
 import blueshiftmanipulation as bm
+import glob
 
 def set_defaults():
     ''' Set default values for matplotlib rcParams. '''
@@ -86,6 +85,35 @@ def categorical_sequential_colorbar(fig, lines_to_plot, cmap):
     # cb.set_label("Distance to source ['']", fontsize=16, labelpad=10)
     return fig
 
+def find_miri_psf_width(transition:str, source:str):
+    ''' Find the PSF width for a given transition and source. '''
+    miri_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/MIRI_'+source
+    filenames_miri = np.sort(glob.glob(os.path.join(miri_dir,"*s3d.fits"))).reshape((4,3))[:,::-1].reshape((12))
+    linecenters = h1d.DataHandling().centers
+    linecenter = {transition: linecenters[transition]}
+    psf_finder = rg.Regridding(filenames=filenames_miri, linecenters=linecenter, source=source)
+    psf_x, psf_y = psf_finder.get_gauss_psf_width(transition)
+    return psf_x, psf_y
+
+def find_nirspec_psf_width(source:str='HH26'):
+    ''' Find the PSF width for (1,0) S(1) in NIRSpec. '''
+    nirspec_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
+    filenames_nirspec = glob.glob(os.path.join(nirspec_dir,"*s3d.fits"))
+    linecenter = {'(1,0) S(1)':2.1218}
+    psf_finder = rg.Regridding(filenames=filenames_nirspec, linecenters=linecenter, source=source)
+    psf_x, psf_y = psf_finder.get_gauss_psf_width('(1,0) S(1)')
+    print(psf_x*2.355, psf_y*2.355)
+    return psf_x, psf_y
+
+def psf_in_corner(ax, psf_x, psf_y, offset, color='white'):
+    ''' Add PSF to the bottom right corner of the plot as ellipse. '''
+    # get axis limits
+    xlims = ax.get_xlim() ; ylims = ax.get_ylim()
+    psf = mpl.patches.Ellipse((xlims[1] + offset, ylims[0] + offset),
+                              width=psf_x*2.355, height=psf_y*2.355,
+                              edgecolor=color, facecolor='none', linewidth=2)
+    ax.add_patch(psf)
+    return ax
 
 ########################
 ### Aperture figures ###
@@ -177,8 +205,9 @@ def HH26_S2_map(paper_fig_dir:str, dict_maps_miri:dict):
     # plot jet axis, straight line from source 
     ax.plot([0, 5.6*np.cos(47/180*np.pi)], [0, 5.6*np.sin(47/180 *np.pi)], color='white', linestyle='dotted', linewidth=2)
     ax.text(0.65, 0.92, r'H$_2$ 0-0 S(2)', fontsize=18, transform=ax.transAxes, color='deepskyblue', backgroundcolor='black')
+    psf_x, psf_y = find_miri_psf_width('(0,0) S(2)', 'HH26')
+    ax = psf_in_corner(ax, psf_x, psf_y, offset=psf_y*2.355/2+0.1)
     plt.savefig(f'{paper_fig_dir}HH26_S2.png', dpi=1000, bbox_inches='tight')
-    plt.show()
 
 def HH26_10S1_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ''' Make figure of (1,0) S(1) map with source position marked. Bunch of custom settings to make it look nice. '''
@@ -195,8 +224,9 @@ def HH26_10S1_map(paper_fig_dir:str, dict_maps_nirspec:dict):
     ax.yaxis.set_label_position('right')
     ax.plot([0, 6*np.cos(47/180*np.pi)], [0, 6*np.sin(47/180 *np.pi)], color='white', linestyle='dotted', linewidth=2)
     ax.text(0.65, 0.92, r'H$_2$ 1-0 S(1)', fontsize=18, transform=ax.transAxes, color='deepskyblue', backgroundcolor='black')
+    psf_x, psf_y = find_nirspec_psf_width()
+    ax = psf_in_corner(ax, psf_x, psf_y, offset=0.3)
     plt.savefig(f'{paper_fig_dir}HH26_10S1.png', dpi=1000, bbox_inches='tight')
-    plt.show()
 
 def map00s2_with_apertures(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of S(2) map with source position marked. Bunch of custom settings to make it look nice. '''
@@ -290,6 +320,9 @@ def HH26_lineflux_maps(paper_fig_dir:str, dict_maps_miri:dict):
             ax.set_ylabel('')
         if map_counter not in [4, 5, 6]:
             ax.set_xlabel('')
+        psf_label = '(0,0) S(2)' if lineflux_map=='(0,0) S(1)' else lineflux_map # S1 psf fitting doesnt work, use S(2) which is in same channel.
+        psf_x, psf_y = find_miri_psf_width(psf_label, 'HH26')
+        ax = psf_in_corner(ax, psf_x, psf_y, offset=psf_x*2.355/2+0.1)
 
         # add circle for NIRSpec aperture
         if map_counter == 1:
@@ -301,7 +334,6 @@ def HH26_lineflux_maps(paper_fig_dir:str, dict_maps_miri:dict):
                 else: continue
                 ax.add_patch(NIRSpec_aperture)
     plt.savefig(f'{paper_fig_dir}HH26_lineflux_maps.pdf', bbox_inches='tight')
-    plt.show()
 
 def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of blueshift maps with source position marked. Bunch of custom settings to make it look nice. '''
@@ -317,7 +349,7 @@ def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
         Sx_coords = dict_maps_miri['HH26']['coordinates'][lineflux_map]
         Sx_ra_offset, Sx_dec_offset = get_offset(Sx_coords, 'HH26')
 
-        img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()], vmin=-80, vmax=80)
+        img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()], vmin=-50, vmax=50)
         fig, ax, cbar = standard_layout(fig, ax, img, cbar_label=r'Velocity [km/s]')
         cbar.remove()
         ax.text(0.05, 0.065, fr'H$_2$ 0-0 {lineflux_map[-4:]}', fontsize=14, transform=ax.transAxes, color='deepskyblue', backgroundcolor='black')
@@ -325,13 +357,15 @@ def HH26_blueshift_maps(paper_fig_dir:str, dict_maps_miri:dict):
             ax.set_ylabel('')
         if map_counter not in [4, 5, 6]:
             ax.set_xlabel('')
+        psf_label = '(0,0) S(2)' if lineflux_map=='(0,0) S(1)' else lineflux_map # S1 psf fitting doesnt work, use S(2) which is in same channel.
+        psf_x, psf_y = find_miri_psf_width(psf_label, 'HH26')
+        ax = psf_in_corner(ax, psf_x, psf_y, offset=psf_x*2.355/2+0.1)
     # add colorbar for whole figure
     fig.subplots_adjust(right=0.9)
     cbar_ax = fig.add_axes([0.92, 0.15, 0.02, 0.7])
     cbar = fig.colorbar(img, cax=cbar_ax)
-    cbar.set_label(r'Velocity [km/s]', fontsize=16)
+    cbar.set_label(r'v$_{\mathrm{rad}}$ [km/s]', fontsize=16)
     plt.savefig(f'{paper_fig_dir}HH26_blueshiftmaps.pdf', bbox_inches='tight')
-    plt.show()
 
 def T_map(paper_fig_dir:str, dict_maps_miri:dict):
     ''' Make figure of temperature map S(1)-S(5) '''
@@ -453,7 +487,7 @@ def nirspec_velocity_map(paper_fig_dir:str, dict_maps_nirspec:dict):
         fig, ax = plt.subplots(1, 1, figsize=(8, 8))
         img = ax.imshow(Sx_img, origin='lower', cmap='RdBu_r', extent=[Sx_ra_offset.max(), Sx_ra_offset.min(), Sx_dec_offset.min(), Sx_dec_offset.max()],
                         vmin=-120, vmax=120)
-        fig, ax, cbar = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label='Velocity [km/s]')
+        fig, ax, cbar = standard_layout(fig, ax, img, lim_range=(-1, 2), cbar_label=r'v$_{\mathrm{rad}}$ [km/s]')
         ax.legend(loc='upper right')
         ax.set_title(f'{line}')
         # plt.savefig(f'{paper_fig_dir}HH26_{line}_v_nirspec.png', dpi=200, bbox_inches='tight')
@@ -474,7 +508,7 @@ def velocity_across_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plo
         ax = bm.plot_v_profile(dict_maps_miri, line, mode='across', color=color, marker=marker, ax=ax, shift=shifts[i])
     if ax is not None:
         ax.set_xlabel('Distance to jet [au]')
-        ax.set_ylabel('Velocity + offset [km/s]')
+        ax.set_ylabel(r'v$_{\mathrm{rad}}$ + offset [km/s]')
         ax.axvline(0, color='black', linestyle='--')
         ax.set_xlim(-1100, 1280)
         fig = categorical_sequential_colorbar(fig, lines_to_plot[::-1], cmap)
@@ -486,35 +520,48 @@ def velocity_along_jetaxis(paper_fig_dir:str, dict_maps_miri:dict, lines_to_plot
     markers = ['^', 's', 'p', 'v', 'd']
     shifts = [-30, -10, 0, 15, 30]
 
-    fig, ax = plt.subplots(figsize=(6,6))
+    fig, axs = plt.subplots(nrows=2, ncols=1, figsize=(6,8), sharex=True, gridspec_kw={'height_ratios': [1, 3], 'hspace':0.075})
     for i,line in enumerate(lines_to_plot[::-1]):
         color = cmap.colors[i]
         marker = markers[i]
-        ax = bm.plot_v_profile(dict_maps_miri, line, mode='along', color=color, marker=marker, ax=ax, shift=shifts[i])
+        axs[1] = bm.plot_v_profile(dict_maps_miri, line, mode='along', color=color, marker=marker, ax=axs[1], shift=shifts[i])
         # ax = bm.plot_v_along(dict_maps_miri, line, color, marker, ax)
-    if ax is not None:
+    if axs is not None:
         # add 1-0 S(1) manually to the plot and colormap, should pretty simple to compute and plot automatically but not feeling it
         s1_dists = [0,0.34*400,0.78*400,1.14*400,1.63*400]
         s1_vels = [34.8,60.2,79.5,93.2,103]
-        ax.scatter(s1_dists, s1_vels, color='red', marker='o', alpha=0.6)
-        ax.text(1250, s1_vels[-1], '+0 km/s', color='red', fontsize=13)
+        axs[0].scatter(s1_dists, s1_vels, color='red', marker='o', alpha=0.6)
         plot_dists = np.linspace(min(s1_dists),max(s1_dists)+1000,50)
         fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, s1_dists, s1_vels, p0=(5,1/100, 50))
-        ax.plot(plot_dists, fit[0][0]*np.exp(-fit[0][1]*plot_dists) + fit[0][2], color='red', linewidth=2)
-        ax.axhline(120, color='black', linestyle='--', alpha=0.5)
+        axs[0].plot(plot_dists, fit[0][0]*np.exp(-fit[0][1]*plot_dists) + fit[0][2], color='red', linewidth=2)
+        axs[0].axhline(120, color='black', linestyle='--', alpha=0.5)
         for element in ['1.0', '0.0', '0.0', '1.0']:
             cmap.colors = np.append(cmap.colors, element)
         line_labels = [f'0-0 {line[-4:]}' for line in lines_to_plot[::-1]] + ['1-0 S(1)']
         cmap.colors = [float(i) for i in cmap.colors]
         cmap = mpl.colors.ListedColormap([ tuple(cmap.colors[i:i+4]) for i in range(0, len(cmap.colors), 4)])
-        ax.set_xlabel('Distance to source [au]')
-        ax.set_ylabel('Velocity + offset [km/s]')
-        ax.set_ylim(-65, 130)
-        ax.set_yticks(np.arange(-60, 130, 20))
+        axs[1].set_xlabel('Distance to source [au]')
+        axs[1].set_ylabel(r'v$_{\mathrm{rad}}$ + offset [km/s]')
+        axs[0].set_ylabel(r'v$_{\mathrm{corr}}$ [km/s]')
+        axs[0].set_yticks(np.arange(40, 121, 40))
+        axs[0].set_ylim(25, 130)
         fig = categorical_sequential_colorbar(fig, line_labels, cmap)
         plt.savefig(f'{paper_fig_dir}HH26_valong.pdf', bbox_inches='tight')
-        plt.show()
+        # plt.show()
 
+def opening_angle(paper_fig_dir:str, dict_maps_miri:dict, lines:list=['(0,0) S(1)', '(0,0) S(2)', '(0,0) S(3)', '(0,0) S(5)']):
+    ''' Make figure of opening angle vs distance to source. '''
+    fig, ax = plt.subplots(figsize=(6,8))
+    for line in lines:
+        distances, widths = bm.fit_width_gaussians(dict_maps_miri, line)
+        opening_angles = np.arctan(widths/distances) * 180/np.pi
+        print(np.mean(opening_angles),'is the mean opening angle for', line)
+        ax.plot(distances, opening_angles, label=line, marker='o')
+    ax.set_xlabel('Distance to source [au]')
+    ax.set_ylabel('Opening angle [degrees]')
+    ax.legend()
+    plt.savefig(f'{paper_fig_dir}HH26_opening_angle.pdf', bbox_inches='tight')
+    plt.show()
 
 def main():
     paper_fig_dir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/paper_figs/'
@@ -525,12 +572,13 @@ def main():
     # T_map(paper_fig_dir, dict_maps_miri)
     # ap_spec_overview(paper_fig_dir)
     # ap_spec_overview_nirspec(paper_fig_dir)
-    # HH26_S2_map(paper_fig_dir, dict_maps_miri)
-    # HH26_10S1_map(paper_fig_dir, dict_maps_nirspec)
-    map10s1_with_apertures(paper_fig_dir, dict_maps_nirspec)
+    HH26_S2_map(paper_fig_dir, dict_maps_miri)
+    HH26_10S1_map(paper_fig_dir, dict_maps_nirspec)
+    # map10s1_with_apertures(paper_fig_dir, dict_maps_nirspec)
     # map00s2_with_apertures(paper_fig_dir, dict_maps_miri)
     # HH26_lineflux_maps(paper_fig_dir, dict_maps_miri)
     # HH26_blueshift_maps(paper_fig_dir, dict_maps_miri)
+    # opening_angle(paper_fig_dir, dict_maps_miri)
 
     # velocity_across_jetaxis(paper_fig_dir, dict_maps_miri)
     # velocity_along_jetaxis(paper_fig_dir, dict_maps_miri)

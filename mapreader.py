@@ -107,11 +107,11 @@ def map_to_var(source:str) -> tuple[dict, dict, tuple]:
         Return dict of MIRI and NIRSPEC maps and source coordinates in degrees. '''
     dict_maps_miri, dict_maps_nirspec = read_stored_maps(source=source)
     source_coords = get_source_coords(source)
-    for source in dict_maps_miri.keys():
-        if source == 'HH26':
-            for key in dict_maps_miri[source]['blueshifts'].keys():
-                dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key])
-            for key in dict_maps_nirspec[source]['blueshifts'].keys():
-                dict_maps_nirspec[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_nirspec[source]['blueshifts'][key])
+    # for source in dict_maps_miri.keys():
+    #     if source == 'HH26':
+    #         for key in dict_maps_miri[source]['blueshifts'].keys():
+    #             dict_maps_miri[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_miri[source]['blueshifts'][key])
+    #         for key in dict_maps_nirspec[source]['blueshifts'].keys():
+    #             dict_maps_nirspec[source]['blueshifts'][key] = shift_to_sys_v(dict_maps_nirspec[source]['blueshifts'][key])
                 
     return dict_maps_miri, dict_maps_nirspec, source_coords

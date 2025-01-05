@@ -239,7 +239,7 @@ def montecarlo_figure(source:str, position:str):
     binned_spec = cube_handler.get_binned_spec(spec_cube) # dict with wavelength, flux
     spectrum = binned_spec[position]
 
-    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, mute=True, muteplots=True, source=source)
+    datahandler_hh26 = dh1d.DataHandling(position=position+'_'+instrument, muteplots=True, source=source)
     if instrument == 'NIRSpec':
         datahandler_hh26.centers = nirspec_centers_manual
         OPR = True
@@ -385,7 +385,7 @@ def plot_nirspec_spectrum(position:str='_onsource'):
     fig.write_html(f'C:/Users/stijn/Documents/jaar 2/MRP_extras/figures/interactive_spectra/{position}_nirspec.html')
 
     print(get_aperture_offsets('HH26'))
-    # fig.show()
+    fig.show()
 
     # get rotation diagram of this spectrum
     datahandler_hh26 = dh1d.DataHandling(position=position+'_NIRSpec', muteplots=True, source='HH26')
@@ -434,13 +434,13 @@ def main():
     warnings.filterwarnings("ignore")
     set_defaults()
 
-    # run nearonsource update again but after changing ceiling so it gives 0.00 error!
     # montecarlo_figure('HH26', '_nearonsource_update')
     # montecarlo_figure('HH26', '_midsource')
     # montecarlo_figure('HH26', '_midsource_update')
+    montecarlo_figure('HH26', '_onsource')
 
     # OPR_figure('HH26')
-    plot_nirspec_spectrum(position='_onsource')
+    # plot_nirspec_spectrum(position='_onsource')
 
     # plot_miri_spectrum('HH26', position='_offsource')
     # plot_nirspec_spectrum(position='_midsource')
