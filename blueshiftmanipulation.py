@@ -131,24 +131,24 @@ class BlueShifts:
         distance = np.arange(0, self.blueshift_rot_crop.shape[0]) * pixelsize
         # only include axes with at least 5 non-nan values
         valid_vrads = np.sum(~np.isnan(self.blueshift_rot_crop), axis=1) > 5
-        distance = distance[valid_vrads]
+        distance = distance[valid_vrads] / np.sin(40*np.pi/180)
         velocities = - np.nanmedian(self.blueshift_rot_crop, axis=1)[valid_vrads] + shift
         ax.scatter(distance, velocities, alpha=0.6, **kwargs)
 
         if shift==-30: 
-            ax.text(1250, velocities[-1] - 17, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
+            ax.text(2250, velocities[-1] - 17, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
         elif shift == -10:
-            ax.text(1250, velocities[-1] + 5, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
+            ax.text(2250, velocities[-1] + 5, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
         else:
-            ax.text(1250, velocities[-1], fr'+{shift} km/s', fontsize=13, color=kwargs['color'])
+            ax.text(2250, velocities[-1], fr'+{shift} km/s', fontsize=13, color=kwargs['color'])
 
         # poly = np.polyfit(distance, velocities, 2,)
         # ax.plot(distance, - np.polyval(poly, distance) + shift, color=kwargs['color'], linewidth=2)
         plot_dists = np.linspace(np.min(distance), np.max(distance), 50)
         if shift == 15:
-            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(-20,1/1000, 10), bounds=([-100, 0, -100], [1000, np.inf, 100]))
+            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(-20,1/500, 10), bounds=([-100, 0, -100], [1000, np.inf, 100]))
         else:
-            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(5,1/100, 50))
+            fit = curve_fit(lambda x,a,b,c: a*np.exp(-b*x) + c, distance, velocities, p0=(5,1/500, 50))
         ax.plot(plot_dists, fit[0][0]*np.exp(-fit[0][1]*plot_dists) + fit[0][2], color=kwargs['color'], linewidth=2)
         return ax
 
@@ -380,7 +380,9 @@ def natural_width(line:str, outflow_fwhm) -> float:
 
 @CatchFileNotFoundError
 def fit_width_gaussians(dict_maps_miri:dict, line:str, angle:float=47, ax:Union[axes.Axes,None]=None):
-    ''' Fit gaussians perpendicular to the jet axis to find the natural width of the outflow. '''
+    ''' Fit gaussians perpendicular to the jet axis to find the natural width of the outflow. 
+        Returns the distances and HALF(!) widths of the fitted gaussians.
+    '''
     distances = [] ; widths = []
     line_img = dict_maps_miri['HH26']['linefluxes'][line]
     ra = dict_maps_miri['HH26']['coordinates'][line]['ra'][0,:]

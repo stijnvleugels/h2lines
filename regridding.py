@@ -339,12 +339,10 @@ class Regridding(Maps):
         # loop assumes we decrease in resolution with each step (i.e. linecenter wavelengths are ordered)
         for transition in self.linecenters.keys():
             header = self.wav_spec_he[transition][2]
-            if transition == '(0,0) S(0)':
-                continue
-            # lineflux = self.dict_maps['linefluxes'][transition]
+            lineflux = self.dict_maps['linefluxes'][transition]
             
-            # if np.sum(lineflux == 0)/lineflux.size > 0.95: # line is not (well) detected in this channel
-            #     continue
+            if np.sum(lineflux == 0)/lineflux.size > 0.95: # line is not (well) detected in this channel
+                continue
             
             # the grid
             world_coords = ch.CubeHandler.get_coordinates(header)
@@ -435,7 +433,10 @@ class Regridding(Maps):
 
         # take only the pixels with 
         if '(0,0) S(4)' in linefluxes_dict.keys():
-            mask_to_detections = linefluxes_dict['(0,0) S(4)'] > 1e-16
+            plt.imshow(linefluxes_dict['(0,0) S(4)'])
+            plt.colorbar()
+            plt.show()
+            mask_to_detections = linefluxes_dict['(0,0) S(4)'] > 0.25e-16 # 1e-16
             for transition, intensity_map in linefluxes_dict.items():
                 if transition not in self.lowest_res_transitions:
                     intensity_map[~mask_to_detections] = 0

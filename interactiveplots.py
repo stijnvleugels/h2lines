@@ -158,7 +158,7 @@ class InteractiveHeatmap:
             zdata = self.maps[source_id][property][map_type]
             fig = self.make_heatmap(zdata, **kwargs_dict['heatmap'])
             fig = self.update_figure_layout(fig, **kwargs_dict['layout'])
-            fig = self.add_source_coordinates(fig, source_id, map_type)
+            # fig = self.add_source_coordinates(fig, source_id, map_type)
 
             # DISCLAIMER; this is the wackiest way to update the coordinates, but setting them directly in the heatmap doesn't work as then it's not possible to find back the right hover image easily.
             # a solution maybe is to set the coordinates and then look for the pixel in the hover_callback using argmin of the difference but that's also inefficient

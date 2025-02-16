@@ -1,10 +1,7 @@
-from math import perm
-from tkinter import font
 import numpy as np
 import astropy.units as u
 import astropy.constants as c
 import matplotlib.pyplot as plt
-from regex import E
 from scipy.optimize import curve_fit
 from decorators import CatchFileNotFoundError
 import os

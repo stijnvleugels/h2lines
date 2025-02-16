@@ -1,3 +1,4 @@
+from re import A
 from matplotlib import cm, markers
 import numpy as np
 import matplotlib.pyplot as plt
@@ -262,8 +263,9 @@ def montecarlo_figure(source:str, position:str):
         median_OPR = np.median(OPR_run)
         upper_error_OPR = np.percentile(OPR_run, 84) - median_OPR
         lower_error_OPR = median_OPR - np.percentile(OPR_run, 16)
+        print(f'We get: {median_OPR:.3f} + {upper_error_OPR:.3f} - {lower_error_OPR:.3f} for A_k = {A_k:.2f}')
         # ax.text(E_upper[2,2]/1.38e-16 - 300, mean_Nu_gu[2] -0.4 + 0.02*i, fr'OPR = {median_OPR:.2f} $\pm$ {(upper_error_OPR + lower_error_OPR)/2:.2f}', fontsize=14, color=cmap.colors[i], horizontalalignment='center')
-        ax.text(E_upper[2,2]/1.38e-16 - 300, mean_Nu_gu[2] -0.5, fr'OPR = {median_OPR:.2f}', fontsize=14, color=cmap.colors[i], horizontalalignment='center')
+        ax.text(E_upper[2,2]/1.38e-16 + 300, mean_Nu_gu[2] -0.5, fr'OPR = {median_OPR:.2f}', fontsize=14, color=cmap.colors[i], horizontalalignment='center')
 
         if i == 2:
             for j, linename in enumerate(datahandler_hh26.centers.keys()):
@@ -284,7 +286,6 @@ def montecarlo_figure(source:str, position:str):
     results = aperture_montecarlo(source, position)
     # results = (2.72, 0.02123, 0.02123, 1234, 1223, 1234, 1.23e18, 1.23e19, 1.23e18)
     median_OPR, upper_error_OPR, lower_error_OPR, median_T, upper_error_T, lower_error_T, median_N, upper_error_N, lower_error_N = format_results(*results)
-
     ax.text(E_upper[0,-1]/1.38e-16 - 375, mean_Nu_gu[-1] + error_Nu_gu[-1] + 0.1, '1-0 S(0)', fontsize=12)
     ax.text(0.05, 0.2, fr'OPR = {median_OPR} $^{{{upper_error_OPR}}}_{{{lower_error_OPR}}}$', transform=ax.transAxes, fontsize=16)
     # ax.text(0.05, 0.2, fr'OPR = {median_OPR}', transform=ax.transAxes, fontsize=16)
@@ -305,7 +306,7 @@ def OPR_figure(source:str):
     
     color_counter = -1
     OPRs = ['2.49','2.71','3.00'] # measured using montecarlo approach, hardcode for figure layout stuff
-    offsets = [0.2, 0.2, 0.4]
+    offsets = [0.25, 0.25, 0.5]
     miri_dir, nir_dir, annuluscoords_dict, nirspec_centers_manual = get_constants(source)
 
     cube_handler = ch.CubeHandler(instrument='NIRSpec', instr_dir=nir_dir)
@@ -315,10 +316,11 @@ def OPR_figure(source:str):
 
     fig, ax = plt.subplots(1, 1, figsize=(6, 6))
     for position in list(annuluscoords_dict.keys())[::-1]:
-        datahandler_hh26 = dh1d.DataHandling(position=position+'_NIRSpec', mute=True, muteplots=True, source=source)
+        datahandler_hh26 = dh1d.DataHandling(position=position+'_NIRSpec', muteplots=True, source=source)
         datahandler_hh26.centers = nirspec_centers_manual
         if position == '_midsource': # set knots for continuum subtraction depending on source
-            pass
+            datahandler_hh26.knots_v['(1,0) S(2)'] = [-1000, -600, -450, -350, 250, 400, 800]
+            datahandler_hh26.knots_v['(1,0) S(5)'] = [-900, -600, -250, 200, 350, 600, 900]
         elif position == '_nearonsource_update':
             datahandler_hh26.knots_v['(1,0) S(0)'] = [-1000, -650, -450, -300, 225, 500, 700, 1000]
             datahandler_hh26.knots_v['(1,0) S(2)'] = [-1000, -800, -600, -450, -300, 200, 400, 700, 900]
@@ -353,7 +355,7 @@ def OPR_figure(source:str):
     ax.set_xlim(6050, 10800)
     yticks = ax.get_yticks()[:-1]
     ax.set_yticks(np.arange(yticks[1], yticks[-1]+1, 1))
-    ax.set_ylim(yticks[1]-0.2, yticks[-1]+0.4)
+    ax.set_ylim(yticks[1]-0.4, yticks[-1]+0.4)
     fig = categorical_sequential_colorbar(fig, [r'0.78', r'0.63', r'0.34'], cmap)
     ax.text(E_return[-1]/1.38e-16 - 300, Nu_gu_return[-1] + Nu_gu_unc_return[-1] + 0.1, '1-0 S(0)', fontsize=12)
 
@@ -437,15 +439,14 @@ def main():
     # montecarlo_figure('HH26', '_nearonsource_update')
     # montecarlo_figure('HH26', '_midsource')
     # montecarlo_figure('HH26', '_midsource_update')
-    montecarlo_figure('HH26', '_onsource')
+    # montecarlo_figure('HH26', '_onsource')
 
-    # OPR_figure('HH26')
+    OPR_figure('HH26')
     # plot_nirspec_spectrum(position='_onsource')
 
     # plot_miri_spectrum('HH26', position='_offsource')
     # plot_nirspec_spectrum(position='_midsource')
 
-  
 if __name__ == '__main__':
     main()
     

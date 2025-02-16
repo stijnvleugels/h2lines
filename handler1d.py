@@ -52,9 +52,11 @@ class DataHandling:
     position: str = 'no_name'                                                      # position of the source
     muteplots: bool = True                                                         # if True, no plots made and are saved
     source: str = None                                                             # name of the source
-    A_ks: dict = field(default_factory = lambda: {'HH26':4.256, 
+    A_ks: dict = field(default_factory = lambda: {# 'HH26':4.256, 
+                                                'HH26':2.92
                                                   }  )                 # extinction in K-band for each source; Antoniucci et al. 2008 / Davis et al. 2011 for HH26
-    sigma_A_ks: dict = field(default_factory = lambda: {'HH26':0.672, 
+    sigma_A_ks: dict = field(default_factory = lambda: {#'HH26':0.672, 
+                                                         'HH26':0.42
                                                         }  )            # uncertainty on extinction in K-band for each source; see the same refs
     knots_v: dict = field(default_factory = lambda: {'(0,0) S(9)':[-1100, -600, -250, 500, 900],
                                                      '(0,0) S(8)':[-1100, -600, -250, 500, 900],
@@ -67,18 +69,21 @@ class DataHandling:
                                                      '(0,0) S(1)':[-1050, -600, -200, 400, 700, 1100],
                                                      '(0,0) S(0)':[-1000, -600, -400, -200, 350, 800, 1000],
                                                      
-                                                     '(1,0) S(0)':[-1000, -650, -450, -250, 250, 500, 700, 1000], 
+                                                     '(1,0) S(0)':[-1000, -650, -450, -250, 250, 500, 700, 1000], # midsource
                                                      '(1,0) S(1)':[-1000, -600, -400, -300, 250, 600],
-                                                    #  '(1,0) S(2)':[-1000, -800, -600, -450, -350, 175, 375, 700],
+                                                     '(1,0) S(2)':[-1000, -600, -450, -350, 250, 400, 800],
                                                      '(1,0) S(3)':[-1000, -600, -350, 300, 600, 800],
                                                     #  '(1,0) S(4)':[-700, -500, -275, 225, 550, 800],
-                                                     '(1,0) S(5)':[-900, -750, -600, -325, 200, 350, 600, 900],
+                                                     '(1,0) S(5)':[-900, -600, -250, 200, 350, 600, 900],
+                                                     '(1,0) S(4)':[-1000,-700, -500, -275, 225, 550, 800, 1000],
 
                                                      
-                                                    '(1,0) S(2)':[-1000, -800, -600, -450, -300, 200, 375, 700],
-                                                    '(1,0) S(4)':[-1000,-700, -500, -275, -200, 225, 550, 800, 1000],
+                                                    # '(1,0) S(2)':[-1000, -800, -600, -450, -300, 200, 375, 700],
+                                                    # '(1,0) S(4)':[-1000,-700, -500, -275, -200, 225, 550, 800, 1000],
+
+                                                    #  '(1,0) S(2)':[-1000, -600, -450, -300, 200, 400, 600, 800, 1000], # midsource update
+                                                    #  '(1,0) S(4)':[-1000, -700, -500, -250, 225, 550, 800], 
        
- 
                                                      '(1,0) O(2)':[-1000, -600, -400, 200, 600],
                                                      '(1,0) O(3)':[-1000, -600, -400, 300, 600],
                                                      '(1,0) O(4)':[-1000, -600, -400, 300, 600],
@@ -181,7 +186,7 @@ class DataHandling:
             fitstd = np.sqrt(np.diag(covariance))
 
             # peak of the gaussian must be at least 5 sigma higher than the uncertainty around the center of the line or sigma/mu not too close to the bound
-            if fitparameters[0] < 5*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1 or fitparameters[1] > 49.9 or fitparameters[1] < -99.9: 
+            if fitparameters[0] < 3*uncertainty[len(uncertainty)//2] or fitparameters[2] < 20.1 or fitparameters[1] > 49.9 or fitparameters[1] < -99.9: 
                 fitparameters = (0,0,0)
                 fitstd = (0,0,0)
                 # print(f'Fit rejected for {self.transition} at {self.centers[self.transition]:.3f} micron')
