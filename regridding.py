@@ -6,7 +6,6 @@ The Regridding class can be used to regrid the maps to the lowest resolution cha
 import os
 import glob
 from collections import defaultdict
-from networkx import sigma
 import numpy as np
 import matplotlib.pyplot as plt
 from numpy import mean, ndarray
@@ -71,7 +70,7 @@ class Maps:
                     if np.sum(spec[:,xpixel,ypixel] == 0) / len(wav) > 0.3: # if more than 30% of the spectrum is 0, skip
                         linefluxes[xpixel, ypixel] = 0
                         linefluxes_unc[xpixel, ypixel] = 0
-                        blueshifts[xpixel, ypixel] = np.NaN
+                        blueshifts[xpixel, ypixel] = np.nan
                         continue
                     datahandler_hh26_miri_perline.position = str(xpixel)+','+str(ypixel) # adjust name to save plots
                     int_fluxes, int_flux_unc, blueshift, sigma = datahandler_hh26_miri_perline.run_get_integrated_flux(uncertainty_method='easy',
@@ -80,7 +79,7 @@ class Maps:
                     if int_fluxes != {}: # if a line was detected
                         linefluxes[xpixel, ypixel] = int_fluxes[transition].value ; linefluxes_unc[xpixel, ypixel] = int_flux_unc[transition].value
                         blueshifts[xpixel, ypixel] = blueshift[transition] ; sigmas[xpixel, ypixel] = sigma[transition]
-        blueshifts[blueshifts == 0] = np.NaN # store blueshift 0s as NaNs because values around 0 are plausible for this quantity
+        blueshifts[blueshifts == 0] = np.nan # store blueshift 0s as NaNs because values around 0 are plausible for this quantity
         return linefluxes, linefluxes_unc, blueshifts, sigmas, coordinates
     
     def get_T_N_map(self, linefluxes_dict:dict, linefluxes_unc_dict:dict, linecenters:dict, savestr:str, lines_minimum:int=3, pixelsize=None) -> tuple[np.ndarray, np.ndarray]:
@@ -95,7 +94,7 @@ class Maps:
         for xpixel in range(intensity_map_shape[0]):
             for ypixel in range(intensity_map_shape[1]):
 
-                plots = True
+                plots = False
                 pixel = rd.RotationDiagram(position=str(xpixel)+','+str(ypixel), plots=plots)
 
                 # create temporary dictionaries to store transitions detected in this pixel
@@ -400,7 +399,7 @@ class Regridding(Maps):
             raise ValueError('No convolved maps found. Run convolve_img() first.')
         
         all_regridded_maps = {}
-        print(f'Regridding convolved maps...')
+        print('Regridding convolved maps...')
         for mapname, convolved_map in self.convolved_maps.items():
             regridded_dict = {}
             
@@ -429,13 +428,14 @@ class Regridding(Maps):
         ''' Due to smoothing post-line-detections, some pixels are not 0 anymore, but very close to 0. 
             Approximately filter out the pixels where we do not detect a line but we do have a non-zero value. 
             Either assume S(4) is line with limited spatial extent/detections (if used for the T map), or use the median of the linefluxes.
+            Similarly, can adapt this to use contours of the original S(4) integrated flux map data.... there are many options.
         '''
 
         # take only the pixels with 
         if '(0,0) S(4)' in linefluxes_dict.keys():
-            plt.imshow(linefluxes_dict['(0,0) S(4)'])
-            plt.colorbar()
-            plt.show()
+            # plt.imshow(linefluxes_dict['(0,0) S(4)'])
+            # plt.colorbar()
+            # plt.show()
             mask_to_detections = linefluxes_dict['(0,0) S(4)'] > 0.25e-16 # 1e-16
             for transition, intensity_map in linefluxes_dict.items():
                 if transition not in self.lowest_res_transitions:

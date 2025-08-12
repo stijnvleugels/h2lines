@@ -14,8 +14,8 @@ class RotationDiagram:
     ''' Class to fit a Boltzmann distribution to a rotation diagram to calculate the temperature and column density. '''
 
     def __init__(self, position:str='', plots:bool=False) -> None:
-        self.filepath = 'C:\\Users\\stijn\\Documents\\jaar 2\\MRP\\linedata\\65144321.par' # path to HITRAN file
-        self.exdir = 'C:/Users/stijn/Documents/jaar 2/MRP_extras/'
+        self.filepath = './data/linedata/65144321.par' # path to HITRAN file
+        self.exdir = './results/'
         self.position = position
         self.plots = plots
         self.return_plot = False
@@ -225,8 +225,8 @@ class RotationDiagram:
             ax.set_ylabel('$\ln(N_{\mathrm{u}}$ / $g_{\mathrm{u}})$', fontsize=16)
             ax.set_xlim(np.min(E_upper[permitted]) / 1.38e-16 - 300, np.max(E_upper[permitted]) / 1.38e-16 + 500)
             ax.set_ylim(np.min(Nu_gu_transitions[permitted]) , np.max(Nu_gu_transitions[permitted])+0.75)
-            ax.set_xticks(np.arange(np.min(E_upper[permitted]) / 1.38e-16 //1000 * 1000, np.max(E_upper[permitted]) / 1.38e-16 + 501, 1000), fontsize=14)
-            ax.set_yticks(np.arange( int(np.min(Nu_gu_transitions[permitted])), int(np.max(Nu_gu_transitions[permitted])+0.75)+0.01, 2), fontsize=14)
+            ax.set_xticks(np.arange(np.min(E_upper[permitted]) / 1.38e-16 //1000 * 1000, np.max(E_upper[permitted]) / 1.38e-16 + 501, 1000))
+            ax.set_yticks(np.arange( int(np.min(Nu_gu_transitions[permitted])), int(np.max(Nu_gu_transitions[permitted])+0.75)+0.01, 2))
 
             fig.savefig(f"{self.exdir}/figures/{savestr}/{self.position}.png", dpi=50)
             if self.position == '23,14':

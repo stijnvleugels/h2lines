@@ -1,3 +1,9 @@
+'''
+This script exists to work with the blueshift maps of resulting from line fitting.
+It's specialised code for HH26 and its particular velocity profile.
+Just email at hvlx9664@leeds.ac.uk if you want to make this work fo ra different object instead of doing your own analysis.
+'''
+
 from matplotlib import axes
 import numpy as np
 from scipy.ndimage import rotate
@@ -10,64 +16,44 @@ from regridding import get_source_pixel
 from scipy.optimize import curve_fit
 from scipy.interpolate import interp1d
 import handler1d as dh1d
+import cubehandler as ch
 from decorators import CatchFileNotFoundError
 
 class BlueShifts:
+    ''' 
+    Class to work with blueshift images; rotate them, crop to the outflow extent, get the velocity across and along the jet axis.
+    
+    Parameters
+    ----------
+    blueshift_image : np.ndarray
+        2D array with the blueshift image in km/s.
+    xcenter : int
+        x pixel coordinate of the source in the blueshift image.
+    ycenter : int
+        y pixel coordinate of the source in the blueshift image.
+    
+    Example
+    -------
+    >>> fig, ax = plt.subplots(1,1, figsize=(8,6))
+    >>> xcenter, ycenter = get_source_pixel('HH26', (ra, dec))
+    >>> blueshift_obj = BlueShifts(blueshift_image, xcenter, ycenter)
+    >>> blueshift_obj.correct_systematic_velocity()  # correct for systematic velocity
+    >>> blueshift_obj.rotate_image(angle)  # rotate the image by a certain angle
+    >>> blueshift_obj.crop_to_outflow(width=11)  # crop the image to the outflow
+    >>> blueshift_obj.velocity_across(pixelsize, ax, shift=0)  # plot the velocity across the jet axis
+    >>> blueshift_obj.velocity_along(pixelsize, ax, shift=0)  # alternatively, plot the velocity along the jet axis
+    '''
 
     def __init__(self, blueshift_image:np.ndarray, xcenter:int, ycenter:int) -> None:
         self.blueshift_image = blueshift_image # in km/s
-        self.xcenter = xcenter # source pixel coordinates 
-        self.ycenter = ycenter 
+        self.xcenter = xcenter # source pixel coordinates
+        self.ycenter = ycenter
 
-        # update: use get_source_pixel() to get xcenter, ycenter
-
-        self.vlimit = None
-        self.blueshift_rot = None
-        self.blueshift_vlim = None
-
-    @staticmethod
-    def get_systematic_velocity() -> float:
-        ''' Find systematic velocity based on Na doublet and Brackett gamma lines in NIRSpec.
-            Returns the average of the blueshifts of the detected lines.
-            NOTE: currently only works for HH26: hardcoded annulus coordinates for it, and this is the only source with NIRSpec data from which we take the systematic velocity.
-        '''
-
-        import cubehandler as ch
-        import handler1d as dh1d
-
-        annuluscoords_dict = {"_onsource":"5h46m03.631s -0d14m49.521s"} # measure systematic velocity with on source lines 
-        nirspec_centers_na = {'Na I doublet1':2.206242 , 'Na I doublet2':2.208969, 'Brackett gamma':2.16612 } # in microns
-        nir_dir = r'C:/Users/stijn/Documents/jaar 2/MRP_data/NIRSpec'
-
-        # extract spectrum in aperture 
-        cube_handler = ch.CubeHandler(instrument="NIRSpec", instr_dir=nir_dir)
-        cube_handler.annuluscoords_dict = annuluscoords_dict
-        spec_cube = cube_handler.extract_aperture(norm=False)
-        binned_spec = cube_handler.get_binned_spec(spec_cube)
-        spectrum = binned_spec['_onsource']
-
-        # get integrated fluxes 
-        datahandler_hh26 = dh1d.DataHandling(position='_onsource_NIRSpec', mute=True, muteplots=True, source='HH26')
-        datahandler_hh26.centers = nirspec_centers_na
-        # change the following values because it is a doublet and the lines are close together
-        datahandler_hh26.uncertaintywindow_width = 2000 # in km/s
-        datahandler_hh26.fitlinewidth = 500 # in km/s
-        
-        _, _, blueshifts, _ = datahandler_hh26.run_get_integrated_flux( wavelengths=spectrum[0],
-                                                                    flux=spectrum[1],
-                                                                    )
-        # print(f'Found blueshifts: {blueshifts}')
-        blueshifts = np.array(list(blueshifts.values()))
-        systemv = np.mean(blueshifts[blueshifts != 0]) # average over detected lines (if fit fails, blueshift is 0. Remove these values)
-        return systemv # km/s
-    
-    def correct_systematic_velocity(self) -> None:
-        ''' Subtract systematic velocity from blueshift image '''
-        self.blueshift_image -= BlueShifts.get_systematic_velocity()
+        self.blueshift_rot = np.ndarray([]) # rotated blueshift image
+        self.blueshift_rot_crop = np.ndarray([]) # cropped blueshift image
 
     def pad_array(self) -> np.ndarray:
-        ''' Pad around the image so xcenter and ycenter are in the middle of the array '''
-
+        ''' Pad around the image so xcenter and ycenter are in the middle of the array (for rotation) '''
         yshape, xshape = self.blueshift_image.shape
         xcenter, ycenter = int(self.xcenter), int(self.ycenter)
         xdif = int(xshape - xcenter) ; ydif = int(yshape - ycenter)
@@ -83,22 +69,16 @@ class BlueShifts:
             ycenter = ydif
         else:
             padded_arr = np.pad(x_padded_arr, ((0,ycenter-ydif),(0,0)), mode='constant', constant_values=np.nan)
-    
         self.xcenter = xcenter ; self.ycenter = ycenter
         return padded_arr
     
     def rotate_image(self, angle:float) -> None:
         ''' Rotate the image by a certain angle. Stores the rotated image in self.blueshift_rot '''
-
         blueshift_padded = self.pad_array()
         blueshift_rot = rotate(blueshift_padded, angle, reshape=False, order=0, cval=np.nan) # order=0 means nearest neighbour interpolation
         self.blueshift_rot = blueshift_rot
 
-        # plt.imshow(blueshift_rot, origin='lower')
-        # plt.title('Rotated blueshift image')
-        # plt.show()
-
-    def crop_to_outflow(self, width:int=11) -> np.ndarray:
+    def crop_to_outflow(self, width:int=11):
         ''' Crop the rotated image to the outflow. '''
         xcenter = self.xcenter
         ycenter = self.ycenter
@@ -135,7 +115,7 @@ class BlueShifts:
         velocities = - np.nanmedian(self.blueshift_rot_crop, axis=1)[valid_vrads] + shift
         ax.scatter(distance, velocities, alpha=0.6, **kwargs)
 
-        if shift==-30: 
+        if shift==-30:
             ax.text(2250, velocities[-1] - 17, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
         elif shift == -10:
             ax.text(2250, velocities[-1] + 5, fr'{shift} km/s', fontsize=13, color=kwargs['color'])
@@ -152,7 +132,6 @@ class BlueShifts:
         ax.plot(plot_dists, fit[0][0]*np.exp(-fit[0][1]*plot_dists) + fit[0][2], color=kwargs['color'], linewidth=2)
         return ax
 
-
 def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, jet_length:int, halfwidth:int=5, n_points:int=10, ax=None) -> Union[np.ndarray,tuple[np.ndarray,axes.Axes]]:
     ''' Calculate the velocity across the jet axis.
         Parameters:
@@ -164,7 +143,6 @@ def v_across_jet(blueshift_map:np.ndarray, source_pixel:tuple, jet_angle:float, 
         - width: width of the jet velocity profile to measure in pixels (in either direction from the jet axis)
         - ax: matplotlib axis to plot the jet axis and perpendicular lines on the blueshift map (optional)
     '''
-
     vrads = []
     jet_angle = jet_angle / 180 * np.pi # convert to radians
     blueshift_map = blueshift_map.copy()

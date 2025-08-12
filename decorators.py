@@ -8,8 +8,10 @@ from line_profiler import LineProfiler
 profiler = LineProfiler()
 
 def CatchFileNotFoundError(function):
-    ''' Catch FileNotFoundError and create the directory if it doesn't exist;
-        if the error is not caused by a missing directory, raise the error '''
+    ''' 
+    Catch FileNotFoundError and create the directory if it doesn't exist;
+    if the error is not caused by a missing directory, raise the error 
+    '''
 
     @functools.wraps(function)
     def wrapper(*args, **kwargs):

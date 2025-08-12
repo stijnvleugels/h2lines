@@ -8,19 +8,19 @@ from dash import Dash, dcc, html, Input, Output, no_update, callback
 import plotly.graph_objects as go
 import numpy as np
 import os
-import io
 
 class InteractiveHeatmap:
-    ''' Class to make interactive heatmaps; hover over a pixel to see e.g. rotation diagram, or a line fit.
-        Implements a dropdown menu to select a source and a map.
+    ''' 
+    Class to make interactive heatmaps; hover over a pixel to see e.g. rotation diagram, or a line fit.
+    Implements a dropdown menu to select a source and a map.
 
-        Init arguments:
-        - `maps`: dict of dict of dict, which contain the maps for each property. E.g.
-                maps = {'source1': {'linefluxes':{'(0,0) S(1)': np.ndarray, ...}, 'blueshifts':{...}, ...},
-                        'source2': {...}
-                        }
-        - `image_path`: path to a folder that contains figures of png format(!) in subfolders of name `/{source_name}/{property}` with filenames `xpixel,ypixel`
-                        E.g. folder contains `/source1/temperature/0,0.png` and `/source1/(0,0) S(1)/0,0.png` etc.
+    Init arguments:
+    - `maps`: dict of dict of dict, which contain the maps for each property. E.g.
+            maps = {'source1': {'linefluxes':{'(0,0) S(1)': np.ndarray, ...}, 'blueshifts':{...}, ...},
+                    'source2': {...}
+                    }
+    - `image_path`: path to a folder that contains figures of png format(!) in subfolders of name `/{source_name}/{property}` with filenames `xpixel,ypixel`
+                    E.g. folder contains `/source1/temperature/0,0.png` and `/source1/(0,0) S(1)/0,0.png` etc.
     '''
 
     def __init__(self, image_path:str, maps:dict) -> None:

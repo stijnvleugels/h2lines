@@ -1,4 +1,4 @@
-''' In this file, we create figures for the paper. Therefore, this code contains a lot of hard-coded values. '''
+''' This file is to create the paper figures'''
 
 import matplotlib as mpl
 import numpy as np
@@ -23,32 +23,42 @@ def set_defaults():
     # set default legend font size
     mpl.rcParams['legend.fontsize'] = 14
 
-def standard_layout(fig, ax, img, lim_range = (-2, 4),
-                    cbar_label='Empty',
-                    cbar_kwargs={'orientation':'vertical', 'pad':0.05, 'aspect':20, 'shrink':0.6, 'location':'right'},
-                    grid_kwargs={'color':'white', 'linestyle':'--', 'alpha':0.4},
+def standard_layout(fig:mpl.figure.Figure, ax:mpl.axes.Axes, img:mpl.image.AxesImage, lim_range:tuple=(-2, 4), cbar_label:str='Empty',
+                    cbar_kwargs:dict={'orientation':'vertical', 'pad':0.05, 'aspect':20, 'shrink':0.6, 'location':'right'},
+                    grid_kwargs:dict={'color':'white', 'linestyle':'--', 'alpha':0.4},
                     ):
-    ''' Set standard layout for all figures: 
-        - add source scatterpoint at (0,0)
-        - custom colorbar, on the right of the image, slightly shrunk and padded
-        - black background color (NaNs) with white grid
-        - axis RA and Dec offset [arcsec] 
-        - ticks every 1 arcsec labels
-        - limits
+    ''' 
+    Set standard layout for all figures: 
+    - add source scatterpoint at (0,0)
+    - custom colorbar, on the right of the image, slightly shrunk and padded
+    - black background color (NaNs) with white grid
+    - axis RA and Dec offset [arcsec] 
+    - ticks every 1 arcsec labels
+    - limits
 
-        Input:
-        `fig`: plt.figure object,
-        `ax`: plt.axis object,
-        `img`: output of ax.imshow(),
-        `lim_range`: tuple with min and max range for both axes,
-        `cbar_label`: label for colorbar,
-        `cbar_kwargs`: dictionary with keyword arguments for colorbar,
-        `grid_kwargs`: dictionary with keyword arguments for grid. \\
-        Output:
-        `fig`: plt.figure object,
-        `ax`: plt.axis object.
+    Parameters
+    ----------
+    fig: plt.figure object
+    ax: plt.axis object
+    img: output of ax.imshow()
+    lim_range: tuple
+        Tuple with min and max range for both axes, i.e. (-2, 4) for RA and Dec offsets in arcsec.
+    cbar_label: str (optional)
+        Label for the colorbar, default is 'Empty'.
+    cbar_kwargs: dict (optional)
+        Dictionary with keyword arguments for colorbar, default is:
+        {'orientation':'vertical', 'pad':0.05, 'aspect':20, 'shrink':0.6, 'location':'right'}.
+    grid_kwargs: dict (optional)
+        Dictionary with keyword arguments for grid, default is:
+        {'color':'white', 'linestyle':'--', 'alpha':0.4}.
+
+    Returns
+    -------
+    fig: plt.figure object
+    ax: plt.axis object
     '''
-
+    fig, ax = plt.subplots()
+    img = ax.imshow()
     ax.scatter(0,0, color='grey', marker='*', s=500, edgecolors='white',zorder=10)
 
     cbar = plt.colorbar(img, ax=ax, **cbar_kwargs)
@@ -68,9 +78,10 @@ def standard_layout(fig, ax, img, lim_range = (-2, 4),
     return fig, ax, cbar
 
 def categorical_sequential_colorbar(fig, lines_to_plot, cmap):
-    ''' Create colorbar for categorical data with sequential colors.
-        Uses fig to add a new axis on which the colorbar is plotted; 
-        sets lines_to_plot as ticks on the colorbar in the middle of each bin.
+    ''' 
+    Create colorbar for categorical data with sequential colors.
+    Uses fig to add a new axis on which the colorbar is plotted; 
+    sets lines_to_plot as ticks on the colorbar in the middle of each bin.
     '''
 
     ax2 = fig.add_axes([0.95, 0.2, 0.03, 0.6])
